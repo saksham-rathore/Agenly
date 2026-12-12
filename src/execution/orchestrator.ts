@@ -14,25 +14,29 @@ export class AgentOrchestrator {
   async run(executionId: string): Promise<void> {
     const owner = randomUUID();
     const claimed = await db.execution.updateMany({ where: { id: executionId, status: { in: ['QUEUED', 'RUNNING'] }, OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }] },
-      data: { status: 'RUNNING', leaseOwner: owner, leaseExpiresAt: new Date(Date.now() + LEASE_MS), startedAt: new Date() } });
+      data: { status: 'RUNNING', leaseOwner: owner, leaseExpiresAt: new Date(Date.now() + LEASE_MS) } });
     if (!claimed.count) return;
-    const execution = await db.execution.findUniqueOrThrow({ where: { id: executionId }, include: { agent: { include: { credential: true } } } });
-    const agent = execution.agent;
-    const provider = providerFor(agent.credential.provider, decrypt(agent.credential.encryptedKey), agent.credential.baseUrl);
-    let messages: Message[] = execution.messages as Message[];
-    if (!messages.length) messages = [{ role: 'system', content: agent.systemPrompt }, { role: 'user', content: execution.input }];
-    let iteration = execution.iteration;
-    const deadline = Date.now() + agent.timeoutSeconds * 1000;
+    let messages: Message[] = [];
     const controller = new AbortController();
-    const heartbeat = setInterval(async () => {
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    try {
+      const execution = await db.execution.findUniqueOrThrow({ where: { id: executionId }, include: { agent: { include: { credential: true } } } });
+      const agent = execution.agent;
+      messages = execution.messages as Message[];
+      if (!messages.length) messages = [{ role: 'system', content: agent.systemPrompt }, { role: 'user', content: execution.input }];
+      let iteration = execution.iteration;
+      const startedAt = execution.startedAt ?? new Date();
+      if (!execution.startedAt) await db.execution.updateMany({ where: { id: executionId, leaseOwner: owner }, data: { startedAt } });
+      const deadline = startedAt.getTime() + agent.timeoutSeconds * 1000;
+      const provider = providerFor(agent.credential.provider, decrypt(agent.credential.encryptedKey), agent.credential.baseUrl);
+      heartbeat = setInterval(async () => {
       try {
         const row = await db.execution.findUnique({ where: { id: executionId }, select: { cancelRequested: true } });
         if (row?.cancelRequested || Date.now() > deadline) controller.abort();
         const renewed = await db.execution.updateMany({ where: { id: executionId, leaseOwner: owner }, data: { leaseExpiresAt: new Date(Date.now() + LEASE_MS) } });
         if (!renewed.count) controller.abort();
       } catch { controller.abort(); }
-    }, 5000);
-    try {
+      }, 5000);
       await emit(executionId, 'started', { resumed: iteration > 0 });
       while (iteration < agent.maxIterations) {
         if (controller.signal.aborted || Date.now() > deadline) throw new Cancelled('Execution cancelled or timed out');
@@ -42,7 +46,7 @@ export class AgentOrchestrator {
         const last = messages.at(-1);
         if (last?.role === 'assistant' && last.toolCalls?.length) {
           for (const call of last.toolCalls) messages.push({ role: 'tool', toolCallId: call.id, content: 'Tool execution was interrupted; side effects are unknown. Inspect state before continuing.' });
-          await this.checkpoint(executionId, messages, iteration);
+          await this.checkpoint(executionId, owner, messages, iteration);
         }
         const used = await db.usageRecord.aggregate({ where: { executionId }, _sum: { inputTokens: true, outputTokens: true } });
         const consumed = (used._sum.inputTokens ?? 0) + (used._sum.outputTokens ?? 0);
@@ -66,10 +70,12 @@ export class AgentOrchestrator {
           outputTokens: result.outputTokens, costUsd: cost, rateLimit: result.rateLimit as Prisma.InputJsonValue | undefined } });
         messages.push({ role: 'assistant', content: result.content, toolCalls: result.toolCalls });
         iteration++;
-        await this.checkpoint(executionId, messages, iteration);
+        await this.checkpoint(executionId, owner, messages, iteration);
         await emit(executionId, 'model_response', { iteration, toolCalls: result.toolCalls.map(c => ({ id: c.id, name: c.name })), usage: { inputTokens: result.inputTokens, outputTokens: result.outputTokens, costUsd: cost, rateLimit: result.rateLimit } });
         if (!result.toolCalls.length) {
-          await db.execution.update({ where: { id: executionId }, data: { status: 'COMPLETED', output: result.content, finishedAt: new Date(), leaseOwner: null, leaseExpiresAt: null } });
+          const completed = await db.execution.updateMany({ where: { id: executionId, leaseOwner: owner, status: 'RUNNING' },
+            data: { status: 'COMPLETED', output: result.content, finishedAt: new Date(), leaseOwner: null, leaseExpiresAt: null } });
+          if (!completed.count) throw new Cancelled('Execution lease lost');
           await emit(executionId, 'completed', { output: result.content });
           return;
         }
@@ -88,19 +94,21 @@ export class AgentOrchestrator {
         const results = parallelSafe(result.toolCalls) ? await Promise.all(result.toolCalls.map(runTool)) : [];
         if (!parallelSafe(result.toolCalls)) for (const call of result.toolCalls) results.push(await runTool(call));
         messages.push(...results);
-        await this.checkpoint(executionId, messages, iteration);
+        await this.checkpoint(executionId, owner, messages, iteration);
       }
       throw new Error('Maximum iterations reached');
     } catch (error) {
       const cancelled = error instanceof Cancelled || controller.signal.aborted;
       const message = error instanceof Error ? error.message : String(error);
-      await db.execution.update({ where: { id: executionId }, data: { status: cancelled ? 'CANCELLED' : 'FAILED', error: message, messages: messages as unknown as Prisma.InputJsonValue,
-        finishedAt: new Date(), leaseOwner: null, leaseExpiresAt: null } });
-      await emit(executionId, cancelled ? 'cancelled' : 'failed', { error: message });
-    } finally { clearInterval(heartbeat); }
+      const updated = await db.execution.updateMany({ where: { id: executionId, leaseOwner: owner, status: 'RUNNING' }, data: { status: cancelled ? 'CANCELLED' : 'FAILED', error: message,
+        messages: messages as unknown as Prisma.InputJsonValue, finishedAt: new Date(), leaseOwner: null, leaseExpiresAt: null } });
+      if (updated.count) await emit(executionId, cancelled ? 'cancelled' : 'failed', { error: message });
+    } finally { if (heartbeat) clearInterval(heartbeat); }
   }
 
-  private async checkpoint(executionId: string, messages: Message[], iteration: number): Promise<void> {
-    await db.execution.update({ where: { id: executionId }, data: { messages: messages as unknown as Prisma.InputJsonValue, iteration } });
+  private async checkpoint(executionId: string, owner: string, messages: Message[], iteration: number): Promise<void> {
+    const updated = await db.execution.updateMany({ where: { id: executionId, leaseOwner: owner, status: 'RUNNING' },
+      data: { messages: messages as unknown as Prisma.InputJsonValue, iteration } });
+    if (!updated.count) throw new Cancelled('Execution lease lost');
   }
 }

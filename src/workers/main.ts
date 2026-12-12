@@ -14,9 +14,10 @@ const executions = new Worker('executions', async job => {
   const executionId = String(job.data.executionId);
   await orchestrator.run(executionId);
   const execution = await db.execution.findUniqueOrThrow({ where: { id: executionId }, include: { automation: true } });
+  if (!['COMPLETED', 'FAILED', 'CANCELLED'].includes(execution.status)) return;
   if (execution.automation) {
     if (execution.status === 'FAILED' && execution.retryAttempt < execution.automation.retryLimit) {
-      await enqueueExecution(execution.userId, execution.agentId, execution.input, execution.automation.id, execution.retryAttempt + 1);
+      await enqueueExecution(execution.userId, execution.agentId, execution.input, execution.automation.id, execution.retryAttempt + 1, `retry:${execution.id}`);
     } else {
       await automationQueue.add('notify', { automationId: execution.automation.id, executionId: execution.id, status: execution.status },
         { jobId: `notify-${execution.id}`, attempts: 3, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 1000 });
@@ -32,10 +33,14 @@ for (const worker of [executions, automations]) worker.on('error', error => log.
 await reconcileAutomations();
 // Recover jobs whose worker died after the lease expired. BullMQ normally retries stalled jobs;
 // this scan also covers a queue acknowledgement lost while PostgreSQL remained RUNNING.
-const recovery = setInterval(async () => {
+async function recover(): Promise<void> {
+  const queued = await db.execution.findMany({ where: { status: 'QUEUED', createdAt: { lt: new Date(Date.now() - 30_000) } }, select: { id: true }, take: 100 });
+  for (const row of queued) await executionQueue.add('run', { executionId: row.id }, { jobId: row.id, removeOnComplete: 1000 });
   const expired = await db.execution.findMany({ where: { status: 'RUNNING', leaseExpiresAt: { lt: new Date() } }, select: { id: true }, take: 100 });
   for (const row of expired) await executionQueue.add('run', { executionId: row.id }, { jobId: `recover-${row.id}-${randomUUID()}`, removeOnComplete: 1000 });
-}, 30_000);
+}
+await recover();
+const recovery = setInterval(() => { void recover().catch(error => log.error({ error }, 'Recovery scan failed')); }, 30_000);
 log.info({ workspace: config.WORKSPACE_ROOT }, 'Workers started');
 
 const stop = async () => { clearInterval(recovery); await Promise.all([executions.close(), automations.close()]); await db.$disconnect(); await redis.quit(); process.exit(0); };

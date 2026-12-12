@@ -132,11 +132,13 @@ app.get('/usage', async request => {
 app.get('/executions/:id/events', async (request, reply) => {
   const id = params(request);
   if (!await db.execution.findFirst({ where: { id, userId: uid(request) }, select: { id: true } })) throw new Error('Execution not found');
+  const lastEventId = (request.headers['last-event-id'] as string | undefined) ?? '0';
+  if (!/^\d+$/.test(lastEventId)) throw new Error('Invalid Last-Event-ID');
   const subscriber = redis.duplicate();
   await subscriber.subscribe(`execution:${id}`);
   reply.hijack();
   reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive' });
-  let cursor = BigInt((request.headers['last-event-id'] as string | undefined) ?? '0');
+  let cursor = BigInt(lastEventId);
   const send = (event: { id: string; type: string; payload: unknown }) => {
     if (BigInt(event.id) <= cursor) return;
     cursor = BigInt(event.id);

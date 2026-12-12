@@ -26,7 +26,7 @@ async function requestWithRetry(url: string | URL, init: RequestInit): Promise<R
   for (let attempt = 0; attempt < 3; attempt++) {
     let response: Response;
     try {
-      response = await fetch(url, init);
+      response = await fetch(url, { ...init, redirect: 'error' });
     } catch (error) {
       if (init.signal?.aborted || attempt === 2) throw error;
       await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
@@ -53,7 +53,8 @@ async function readSse(response: Response, onEvent: (name: string, data: Json) =
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      buffer += decoder.decode(value, { stream: true });
+      buffer = buffer.replace(/\r\n/g, '\n');
       let boundary: number;
       while ((boundary = buffer.indexOf('\n\n')) >= 0) {
         const frame = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
@@ -113,7 +114,12 @@ class AnthropicAdapter implements ProviderAdapter {
     const system = request.messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
     const messages: Json[] = [];
     for (const m of request.messages.filter(m => m.role !== 'system')) {
-      if (m.role === 'tool') messages.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: m.toolCallId, content: m.content }] });
+      if (m.role === 'tool') {
+        const result = { type: 'tool_result', tool_use_id: m.toolCallId, content: m.content };
+        const previous = messages.at(-1);
+        if (previous?.role === 'user' && Array.isArray(previous.content) && previous.content[0]?.type === 'tool_result') previous.content.push(result);
+        else messages.push({ role: 'user', content: [result] });
+      }
       else if (m.role === 'assistant' && m.toolCalls?.length) messages.push({ role: 'assistant', content: [...(m.content ? [{ type: 'text', text: m.content }] : []), ...m.toolCalls.map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: c.arguments }))] });
       else messages.push({ role: m.role, content: m.content });
     }
@@ -136,7 +142,8 @@ class AnthropicAdapter implements ProviderAdapter {
 class GeminiAdapter implements ProviderAdapter {
   constructor(private key: string) {}
   async models(): Promise<string[]> {
-    const data: Json = await (await requestWithRetry(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(this.key)}&pageSize=1000`, {})).json();
+    const data: Json = await (await requestWithRetry('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+      { headers: { 'x-goog-api-key': this.key } })).json();
     return (data.models ?? []).map((m: Json) => String(m.name).replace(/^models\//, ''));
   }
   async invoke(request: InvokeRequest): Promise<ModelResult> {
@@ -154,8 +161,8 @@ class GeminiAdapter implements ProviderAdapter {
     }
     const body = { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: request.maxOutputTokens },
       tools: request.tools.length ? [{ functionDeclarations: request.tools.map(t => ({ name: t.name, description: t.description, parameters: t.parameters })) }] : undefined };
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(this.key)}`;
-    const response = await requestWithRetry(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: request.signal });
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse`;
+    const response = await requestWithRetry(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.key }, body: JSON.stringify(body), signal: request.signal });
     let content = '', inputTokens = 0, outputTokens = 0; const toolCalls: ToolCall[] = [];
     await readSse(response, async (_event, data) => {
       for (const part of data.candidates?.[0]?.content?.parts ?? []) {

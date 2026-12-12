@@ -19,15 +19,15 @@ PostgreSQL is the source of truth for agents, encrypted credentials, execution c
 
 ## Development
 
-1. Copy `.env.example` to `.env` and set `DATABASE_URL`, `REDIS_URL`, `ENCRYPTION_KEY`, `JWT_SECRET`, and `WORKSPACE_ROOT`.
-2. Run `pnpm install`, `pnpm prisma:generate`, and `docker compose up -d`.
-3. Run `pnpm prisma:migrate`, build the tool image with `docker build -t agenly-toolbox:latest -f Dockerfile.tools .`, then run `pnpm dev:api` and `pnpm dev:worker` in separate terminals.
+1. Copy `.env.example` to `.env` and set `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `ENCRYPTION_KEY`, and `JWT_SECRET`.
+2. Run `pnpm install` and `pnpm prisma:generate`. For local databases, start them with `docker compose up -d`; skip this command when using hosted PostgreSQL and Redis.
+3. Run `pnpm prisma:deploy`, then start `pnpm dev:api` and `pnpm dev:worker` in separate terminals. Build the tool image with `docker build -t agenly-toolbox:latest -f Dockerfile.tools .` if an agent uses `shell` or `git_status`.
 
-`ENCRYPTION_KEY` is 32 bytes encoded as 64 hex characters. Docker is required for the `shell` and `git_status` tools. Tool jobs run without network access, with a read-only root filesystem and resource limits. Each execution gets a separate workspace under `WORKSPACE_ROOT/<user>/<agent>/<execution>`. Configure the workspace root on a volume accessible to all workers. Set `CUSTOM_PROVIDER_ALLOWED_HOSTS` and `NOTIFICATION_ALLOWED_HOSTS` to comma-separated HTTPS hostnames before enabling those outbound integrations. Run `pnpm prisma:deploy` before starting workers in production.
+`ENCRYPTION_KEY` is 32 bytes encoded as 64 hex characters. For Neon, use the pooled URL as `DATABASE_URL` and copy the separate direct URL from Neon Connect into `DIRECT_URL` for migrations. For Redis Cloud, copy the connection URL from its connection wizard; use `rediss://` when that database requires TLS. Docker is required only for the `shell` and `git_status` tools. Tool jobs run without network access, with a read-only root filesystem and resource limits. Each execution gets a separate workspace under `WORKSPACE_ROOT/<user>/<agent>/<execution>`. Configure the workspace root on a volume accessible to all workers. Set `CUSTOM_PROVIDER_ALLOWED_HOSTS` and `NOTIFICATION_ALLOWED_HOSTS` to comma-separated HTTPS hostnames before enabling those outbound integrations.
 
 ## API
 
-All routes except `/health`, `/auth/register`, and `/auth/login` require `Authorization: Bearer <JWT>`. Create a credential before an agent. An agent has its own prompt, model, tool allowlist, limits, and workspace. POST `/executions` with `{ "agentId": "...", "input": "..." }`; GET `/executions/:id/events` streams persisted and live SSE events with `Last-Event-ID` support. POST `/executions/:id/cancel` requests cancellation. Automations use IANA time zones and a five-field cron expression or `runAt` ISO timestamp.
+All routes except `/health`, `/ready`, `/auth/register`, and `/auth/login` require `Authorization: Bearer <JWT>`. Create a credential before an agent. An agent has its own prompt, model, tool allowlist, limits, and workspace. POST `/executions` with `{ "agentId": "...", "input": "..." }`; GET `/executions/:id/events` streams persisted and live SSE events with `Last-Event-ID` support. POST `/executions/:id/cancel` requests cancellation. Automations use IANA time zones and a five-field cron expression or `runAt` ISO timestamp.
 
 ## Operational limits
 

@@ -10,9 +10,13 @@ type Tool = { definition: ToolDefinition; safeParallel: boolean; execute: (args:
 
 async function workspace(context: ToolContext): Promise<string> {
   const root = resolve(config.WORKSPACE_ROOT);
+  await mkdir(root, { recursive: true });
+  const actualRoot = await realpath(root);
   const path = resolve(root, context.userId, context.agentId, context.executionId);
   await mkdir(path, { recursive: true });
-  return realpath(path);
+  const actual = await realpath(path);
+  if (!actual.startsWith(actualRoot + sep)) throw new Error('Workspace escapes configured root');
+  return actual;
 }
 
 async function scopedPath(context: ToolContext, name: string): Promise<string> {
