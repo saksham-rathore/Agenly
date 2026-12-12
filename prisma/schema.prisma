@@ -1,0 +1,148 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ExecutionStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AutomationStatus {
+  ACTIVE
+  PAUSED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String
+  createdAt    DateTime     @default(now())
+  credentials  Credential[]
+  agents       Agent[]
+  executions   Execution[]
+  automations  Automation[]
+}
+
+model Credential {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  provider     String
+  encryptedKey String
+  baseUrl      String?
+  createdAt    DateTime @default(now())
+  agents       Agent[]
+  @@unique([userId, name])
+  @@index([userId, provider])
+}
+
+model Agent {
+  id                    String      @id @default(cuid())
+  userId                String
+  user                  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                  String
+  systemPrompt          String      @db.Text
+  credentialId          String
+  credential            Credential  @relation(fields: [credentialId], references: [id])
+  model                 String
+  enabledTools          String[]
+  maxIterations         Int         @default(20)
+  maxOutputTokens       Int         @default(4096)
+  tokenBudget           Int         @default(100000)
+  timeoutSeconds        Int         @default(600)
+  inputPricePerMillion  Decimal?    @db.Decimal(12, 6)
+  outputPricePerMillion Decimal?    @db.Decimal(12, 6)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+  executions            Execution[]
+  automations           Automation[]
+  @@unique([userId, name])
+  @@index([userId, updatedAt])
+}
+
+model Execution {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId         String
+  agent           Agent           @relation(fields: [agentId], references: [id])
+  automationId    String?
+  retryAttempt    Int             @default(0)
+  dispatchKey     String?         @unique
+  automation      Automation?     @relation(fields: [automationId], references: [id], onDelete: SetNull)
+  status          ExecutionStatus @default(QUEUED)
+  input           String          @db.Text
+  output          String?         @db.Text
+  error           String?         @db.Text
+  messages        Json            @default("[]")
+  iteration       Int             @default(0)
+  cancelRequested Boolean         @default(false)
+  leaseOwner      String?
+  leaseExpiresAt  DateTime?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  events          ExecutionEvent[]
+  usage           UsageRecord[]
+  @@index([userId, createdAt])
+  @@index([status, leaseExpiresAt])
+  @@index([automationId, createdAt])
+}
+
+model ExecutionEvent {
+  id          BigInt    @id @default(autoincrement())
+  executionId String
+  execution   Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  type        String
+  payload     Json
+  createdAt   DateTime  @default(now())
+  @@index([executionId, id])
+}
+
+model UsageRecord {
+  id            String    @id @default(cuid())
+  executionId   String
+  execution     Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  provider      String
+  model         String
+  inputTokens   Int
+  outputTokens  Int
+  costUsd       Decimal?  @db.Decimal(14, 8)
+  rateLimit     Json?
+  createdAt     DateTime  @default(now())
+  @@index([executionId, createdAt])
+  @@index([provider, model, createdAt])
+}
+
+model Automation {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId    String
+  agent      Agent            @relation(fields: [agentId], references: [id])
+  name       String
+  prompt     String           @db.Text
+  cron       String?
+  timezone   String           @default("UTC")
+  runAt      DateTime?
+  status     AutomationStatus @default(ACTIVE)
+  retryLimit Int              @default(2)
+  notifyUrl  String?
+  nextRunAt  DateTime?
+  lastRunAt  DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  executions Execution[]
+  @@index([status, nextRunAt])
+  @@index([userId, createdAt])
+}

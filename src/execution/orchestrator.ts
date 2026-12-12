@@ -1,0 +1,106 @@
+import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import { db } from '../infra.js';
+import { decrypt } from '../security.js';
+import { providerFor } from '../providers/registry.js';
+import type { Message, ToolCall } from '../providers/types.js';
+import { definitions, executeTool, parallelSafe } from '../tools/registry.js';
+import { emit } from './service.js';
+
+const LEASE_MS = 30_000;
+class Cancelled extends Error {}
+
+export class AgentOrchestrator {
+  async run(executionId: string): Promise<void> {
+    const owner = randomUUID();
+    const claimed = await db.execution.updateMany({ where: { id: executionId, status: { in: ['QUEUED', 'RUNNING'] }, OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }] },
+      data: { status: 'RUNNING', leaseOwner: owner, leaseExpiresAt: new Date(Date.now() + LEASE_MS), startedAt: new Date() } });
+    if (!claimed.count) return;
+    const execution = await db.execution.findUniqueOrThrow({ where: { id: executionId }, include: { agent: { include: { credential: true } } } });
+    const agent = execution.agent;
+    const provider = providerFor(agent.credential.provider, decrypt(agent.credential.encryptedKey), agent.credential.baseUrl);
+    let messages: Message[] = execution.messages as Message[];
+    if (!messages.length) messages = [{ role: 'system', content: agent.systemPrompt }, { role: 'user', content: execution.input }];
+    let iteration = execution.iteration;
+    const deadline = Date.now() + agent.timeoutSeconds * 1000;
+    const controller = new AbortController();
+    const heartbeat = setInterval(async () => {
+      try {
+        const row = await db.execution.findUnique({ where: { id: executionId }, select: { cancelRequested: true } });
+        if (row?.cancelRequested || Date.now() > deadline) controller.abort();
+        const renewed = await db.execution.updateMany({ where: { id: executionId, leaseOwner: owner }, data: { leaseExpiresAt: new Date(Date.now() + LEASE_MS) } });
+        if (!renewed.count) controller.abort();
+      } catch { controller.abort(); }
+    }, 5000);
+    try {
+      await emit(executionId, 'started', { resumed: iteration > 0 });
+      while (iteration < agent.maxIterations) {
+        if (controller.signal.aborted || Date.now() > deadline) throw new Cancelled('Execution cancelled or timed out');
+        const state = await db.execution.findUniqueOrThrow({ where: { id: executionId }, select: { cancelRequested: true } });
+        if (state.cancelRequested) throw new Cancelled('Execution cancelled');
+        // A checkpoint containing an assistant tool call but missing results means the worker died mid-tool.
+        const last = messages.at(-1);
+        if (last?.role === 'assistant' && last.toolCalls?.length) {
+          for (const call of last.toolCalls) messages.push({ role: 'tool', toolCallId: call.id, content: 'Tool execution was interrupted; side effects are unknown. Inspect state before continuing.' });
+          await this.checkpoint(executionId, messages, iteration);
+        }
+        const used = await db.usageRecord.aggregate({ where: { executionId }, _sum: { inputTokens: true, outputTokens: true } });
+        const consumed = (used._sum.inputTokens ?? 0) + (used._sum.outputTokens ?? 0);
+        if (consumed >= agent.tokenBudget) throw new Error('Token budget exceeded');
+        // Keep the system message and recent complete turns. Budget also caps the next output.
+        const maxChars = Math.max(4000, Math.floor((agent.tokenBudget - consumed) * 3));
+        let context = [...messages];
+        while (JSON.stringify(context).length > maxChars && context.length > 3) {
+          const removed = context.splice(1, 1)[0];
+          if (removed?.role === 'assistant' && removed.toolCalls?.length) {
+            const ids = new Set(removed.toolCalls.map(call => call.id));
+            context = context.filter(m => m.role !== 'tool' || !ids.has(m.toolCallId ?? ''));
+          }
+        }
+        const result = await provider.invoke({ model: agent.model, messages: context, tools: definitions(agent.enabledTools),
+          maxOutputTokens: Math.min(agent.maxOutputTokens, agent.tokenBudget - consumed), signal: controller.signal,
+          onDelta: async text => emit(executionId, 'text_delta', { text }) });
+        const cost = agent.inputPricePerMillion && agent.outputPricePerMillion
+          ? result.inputTokens * Number(agent.inputPricePerMillion) / 1_000_000 + result.outputTokens * Number(agent.outputPricePerMillion) / 1_000_000 : undefined;
+        await db.usageRecord.create({ data: { executionId, provider: agent.credential.provider, model: agent.model, inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens, costUsd: cost, rateLimit: result.rateLimit as Prisma.InputJsonValue | undefined } });
+        messages.push({ role: 'assistant', content: result.content, toolCalls: result.toolCalls });
+        iteration++;
+        await this.checkpoint(executionId, messages, iteration);
+        await emit(executionId, 'model_response', { iteration, toolCalls: result.toolCalls.map(c => ({ id: c.id, name: c.name })), usage: { inputTokens: result.inputTokens, outputTokens: result.outputTokens, costUsd: cost, rateLimit: result.rateLimit } });
+        if (!result.toolCalls.length) {
+          await db.execution.update({ where: { id: executionId }, data: { status: 'COMPLETED', output: result.content, finishedAt: new Date(), leaseOwner: null, leaseExpiresAt: null } });
+          await emit(executionId, 'completed', { output: result.content });
+          return;
+        }
+        const runTool = async (call: ToolCall): Promise<Message> => {
+          await emit(executionId, 'tool_started', { id: call.id, name: call.name, arguments: call.arguments });
+          try {
+            const output = await executeTool(call, agent.enabledTools, { userId: execution.userId, agentId: agent.id, executionId, signal: controller.signal });
+            await emit(executionId, 'tool_completed', { id: call.id, output: output.slice(0, 2000) });
+            return { role: 'tool', toolCallId: call.id, content: output.slice(0, 200_000) };
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            await emit(executionId, 'tool_failed', { id: call.id, error: message });
+            return { role: 'tool', toolCallId: call.id, content: `Tool error: ${message}` };
+          }
+        };
+        const results = parallelSafe(result.toolCalls) ? await Promise.all(result.toolCalls.map(runTool)) : [];
+        if (!parallelSafe(result.toolCalls)) for (const call of result.toolCalls) results.push(await runTool(call));
+        messages.push(...results);
+        await this.checkpoint(executionId, messages, iteration);
+      }
+      throw new Error('Maximum iterations reached');
+    } catch (error) {
+      const cancelled = error instanceof Cancelled || controller.signal.aborted;
+      const message = error instanceof Error ? error.message : String(error);
+      await db.execution.update({ where: { id: executionId }, data: { status: cancelled ? 'CANCELLED' : 'FAILED', error: message, messages: messages as unknown as Prisma.InputJsonValue,
+        finishedAt: new Date(), leaseOwner: null, leaseExpiresAt: null } });
+      await emit(executionId, cancelled ? 'cancelled' : 'failed', { error: message });
+    } finally { clearInterval(heartbeat); }
+  }
+
+  private async checkpoint(executionId: string, messages: Message[], iteration: number): Promise<void> {
+    await db.execution.update({ where: { id: executionId }, data: { messages: messages as unknown as Prisma.InputJsonValue, iteration } });
+  }
+}
