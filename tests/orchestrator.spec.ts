@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('../src/infra.js', () => ({ db: {
   execution: {
-    updateMany: vi.fn(async () => ({ count: 1 })),
+    updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { Object.assign(state.row, data); return { count: 1 }; }),
     findUniqueOrThrow: vi.fn(async () => state.row),
     findUnique: vi.fn(async () => ({ cancelRequested: state.row.cancelRequested })),
     update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { Object.assign(state.row, data); return state.row; }),

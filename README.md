@@ -23,6 +23,8 @@ PostgreSQL is the source of truth for agents, encrypted credentials, execution c
 2. Run `pnpm install` and `pnpm prisma:generate`. For local databases, start them with `docker compose up -d`; skip this command when using hosted PostgreSQL and Redis.
 3. Run `pnpm prisma:deploy`, then start `pnpm dev:api` and `pnpm dev:worker` in separate terminals. Build the tool image with `docker build -t agenly-toolbox:latest -f Dockerfile.tools .` if an agent uses `shell` or `git_status`.
 
+On Windows, run `./scripts/start-local.ps1` to start the local PostgreSQL and Redis containers and launch the API and worker with local connection overrides. This keeps `.env` available for hosted services. The API listens at `http://localhost:3000`; `GET /ready` checks both dependencies.
+
 `ENCRYPTION_KEY` is 32 bytes encoded as 64 hex characters. For Neon, use the pooled URL as `DATABASE_URL` and copy the separate direct URL from Neon Connect into `DIRECT_URL` for migrations. For Redis Cloud, copy the connection URL from its connection wizard; use `rediss://` when that database requires TLS. Docker is required only for the `shell` and `git_status` tools. Tool jobs run without network access, with a read-only root filesystem and resource limits. Each execution gets a separate workspace under `WORKSPACE_ROOT/<user>/<agent>/<execution>`. Configure the workspace root on a volume accessible to all workers. Set `CUSTOM_PROVIDER_ALLOWED_HOSTS` and `NOTIFICATION_ALLOWED_HOSTS` to comma-separated HTTPS hostnames before enabling those outbound integrations.
 
 ## API
