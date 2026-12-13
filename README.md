@@ -2,7 +2,9 @@
 
 The React web app and REST API share one Fastify server. Open `http://localhost:3000/` after startup. The landing page uses sample data. Sign up at `/signup` or sign in at `/signin` to use your own providers, agents, schedules and run history at `/workspace`. The browser keeps the login token in session storage for the current tab.
 
-The web app bundles Geist Mono. Display headings use Lastik Regular when installed locally. To show Lastik to every visitor, add a licensed Lastik Regular webfont to the app; the font is sold by [That That Type](https://supply.family/shop/lastik/).
+The web app bundles IBM Plex Sans and the supplied Lastik Regular webfont. Theme controls are centralized in the `:root` block of `web/style.css`: `--bg`, `--text`, `--muted`, `--line`, `--font-ui`, `--font-editorial`, `--gutter`, `--section-space`, `--content-width`, `--hero-size`, and `--motion`. The landing page includes interactive workflow and sample execution views. Motion respects reduced-motion preferences; the night canvas pauses when offscreen or in a hidden tab.
+
+The orbital hero in `web/assets/orbit-hero.png` was created with the built-in imagegen tool. Prompt: “Photoreal cinematic orbital website background; near-black space, a sharply detailed Earth curve entering from the lower right, a small distant satellite, silver-white atmospheric rim, empty left 60 percent for a headline; no text, logos, UI, colorful glow, or nebula.” The monochrome night canvas is adapted from the supplied Pixel Night references.
 
 TypeScript API and worker for custom agents, provider model discovery, interactive executions, and scheduled automations. Interactive and scheduled runs both enter `ExecutionService.enqueue` and are processed by the same `AgentOrchestrator`.
 

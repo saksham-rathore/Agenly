@@ -1,0 +1,4 @@
+Tool: built-in imagegen
+Output: orbit-hero.png
+
+Create a photoreal cinematic website hero background, landscape 1536x1024. A vast near-black space scene with the curved Earth entering diagonally from the lower right, its rim extending from bottom center toward the upper right edge, subtle white atmospheric edge, sharply detailed dark ocean and clouds. Extremely restrained monochrome charcoal, black, silver-white palette, almost no blue. A small distant satellite near the right center. Keep entire left 60 percent and upper area almost pure black empty negative space for website headline and navigation. Premium aerospace editorial photography. No text, no logo, no typography, no borders, no UI. This is a full-bleed background asset for an AI agent workspace, matching the composition of a spare dark orbital website. Underexposed Earth, low contrast, thin luminous horizon. No flashy nebula, no colorful glow.
