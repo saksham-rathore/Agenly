@@ -1,0 +1,22 @@
+name: agenly-cloud
+x-app: &app
+  image: agenly-web:local
+  build:
+    context: .
+    dockerfile: Dockerfile.app
+  env_file: .env
+  environment:
+    PORT: 3000
+    WORKSPACE_ROOT: /app/workspaces
+  dns: [8.8.8.8, 8.8.4.4]
+  restart: unless-stopped
+services:
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:3000:3000"
+  worker:
+    <<: *app
+    command: ["node", "dist/workers/main.js"]
+    volumes:
+      - ./workspaces:/app/workspaces

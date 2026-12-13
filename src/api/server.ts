@@ -1,4 +1,6 @@
 import Fastify, { type FastifyRequest } from 'fastify';
+import { readFile } from 'node:fs/promises';
+import { join, extname } from 'node:path';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -30,6 +32,8 @@ const automationBody = z.object({ agentId: z.string(), name: z.string().min(1).m
   .refine(v => Boolean(v.cron) !== Boolean(v.runAt), 'Set exactly one of cron or runAt');
 
 app.setErrorHandler((error, _request, reply) => {
+  if ((error as { statusCode?: number }).statusCode === 429) return reply.code(429).send({ error: 'Too many requests' });
+  if ((error as { code?: string }).code === 'P2002') return reply.code(409).send({ error: 'That name or email is already in use.' });
   if (error instanceof z.ZodError) return reply.code(400).send({ error: 'Validation failed', details: error.flatten() });
   const message = error instanceof Error ? error.message : 'Internal error';
   const code = /not found/i.test(message) ? 404 : /denied|unauthorized/i.test(message) ? 403 : /already exists/i.test(message) ? 409 : 400;
@@ -37,8 +41,22 @@ app.setErrorHandler((error, _request, reply) => {
   return reply.code(code).send({ error: code === 400 && !/^(Provider|Notification|Custom|Unsupported)/.test(message) ? 'Request failed' : message });
 });
 
+const webRoot = join(process.cwd(), 'dist', 'web');
+const pages = ['/', '/signin', '/signup', '/workspace', '/workspace/:section'];
+const types: Record<string,string> = { '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.woff':'font/woff', '.svg': 'image/svg+xml' };
+const staticRoute = { config: { rateLimit: false as const } };
+for (const path of pages) app.get(path, staticRoute, async (_, reply) =>
+  reply.type('text/html').header('Cache-Control', 'no-cache').send(await readFile(join(webRoot, 'index.html'))));
+app.get('/assets/:file', staticRoute, async (request, reply) => {
+  const { file } = request.params as { file: string };
+  const type = types[extname(file)];
+  if (!type || !/^[\w.-]+$/.test(file)) return reply.code(404).send();
+  const data = await readFile(join(webRoot, 'assets', file)).catch(() => null);
+  if (!data) return reply.code(404).send();
+  return reply.type(type).header('Cache-Control', 'public, max-age=31536000, immutable').send(data);
+});
 app.addHook('onRequest', async (request, reply) => {
-  if (request.url === '/health' || request.url === '/ready' || request.url === '/auth/register' || request.url === '/auth/login') return;
+  if ([...pages, '/assets/:file','/health','/ready','/auth/register','/auth/login'].includes(request.routeOptions.url ?? '')) return;
   const token = request.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   if (!token) return reply.code(401).send({ error: 'Unauthorized' });
   try { request.userId = await verifyToken(token); }

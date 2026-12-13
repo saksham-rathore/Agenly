@@ -1,4 +1,8 @@
-# Agenly backend
+# Agenly
+
+The React web app and REST API share one Fastify server. Open `http://localhost:3000/` after startup. The landing page uses sample data. Sign up at `/signup` or sign in at `/signin` to use your own providers, agents, schedules and run history at `/workspace`. The browser keeps the login token in session storage for the current tab.
+
+The web app bundles Geist Mono. Display headings use Lastik Regular when installed locally. To show Lastik to every visitor, add a licensed Lastik Regular webfont to the app; the font is sold by [That That Type](https://supply.family/shop/lastik/).
 
 TypeScript API and worker for custom agents, provider model discovery, interactive executions, and scheduled automations. Interactive and scheduled runs both enter `ExecutionService.enqueue` and are processed by the same `AgentOrchestrator`.
 
@@ -19,9 +23,11 @@ PostgreSQL is the source of truth for agents, encrypted credentials, execution c
 
 ## Development
 
+For hosted PostgreSQL and Redis when Windows DNS cannot resolve Neon, use `docker compose -f compose.cloud.yaml up -d --build` after deploying migrations. This serves the UI and API at `http://localhost:3000` and runs the worker with the hosted services from `.env`. Both containers use Google Public DNS. Stop them with `docker compose -f compose.cloud.yaml stop` before switching to native processes. The container worker supports filesystem tools, but has no Docker daemon for shell or Git tools. For those tools use the native worker with the toolbox image. A local Ollama server must be reachable from the worker.
+
 1. Copy `.env.example` to `.env` and set `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `ENCRYPTION_KEY`, and `JWT_SECRET`.
 2. Run `pnpm install` and `pnpm prisma:generate`. For local databases, start them with `docker compose up -d`; skip this command when using hosted PostgreSQL and Redis.
-3. Run `pnpm prisma:deploy`, then start `pnpm dev:api` and `pnpm dev:worker` in separate terminals. Build the tool image with `docker build -t agenly-toolbox:latest -f Dockerfile.tools .` if an agent uses `shell` or `git_status`.
+3. Run `pnpm prisma:deploy` and `pnpm build`, then start `pnpm dev:api` and `pnpm dev:worker` in separate terminals. For UI development run `pnpm dev:web` in a third terminal and refresh the browser after changes. Build the tool image with `docker build -t agenly-toolbox:latest -f Dockerfile.tools .` if an agent uses `shell` or `git_status`.
 
 On Windows, run `./scripts/start-local.ps1` to start the local PostgreSQL and Redis containers and launch the API and worker with local connection overrides. This keeps `.env` available for hosted services. The API listens at `http://localhost:3000`; `GET /ready` checks both dependencies.
 
