@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -12,6 +12,7 @@ import { Brand, Header, session } from "./shared";
 import { AgentDiagram, ScheduleDiagram } from "./diagrams";
 import { NightScene } from "./night-scene";
 import heroImage from "./assets/orbit-hero.png";
+import { initLandingMotion, markWorkflowInteraction } from "./motion";
 
 const workflow = [
   {
@@ -120,6 +121,27 @@ function CircleLink({ href, children }: { href: string; children: ReactNode }) {
 }
 function ProductPreview() {
   const [index, select] = useState(0);
+  const interacted = useRef(false);
+  useEffect(() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const panel = document.querySelector(".productWindow");
+    if (!panel) return;
+    let timer = 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      window.clearInterval(timer);
+      if (entry.isIntersecting && !interacted.current) {
+        timer = window.setInterval(() => {
+          if (!document.hidden && !interacted.current) select((current) => (current + 1) % samples.length);
+        }, 4000);
+      }
+    }, { threshold: 0.45 });
+    observer.observe(panel);
+    return () => { window.clearInterval(timer); observer.disconnect(); };
+  }, []);
+  const choose = (next: number) => {
+    interacted.current = true;
+    select(next);
+  };
   const sample = samples[index];
   return (
     <div className="productWindow">
@@ -143,7 +165,7 @@ function ProductPreview() {
               aria-controls="sample-panel"
               tabIndex={index === i ? 0 : -1}
               className={index === i ? "active" : ""}
-              onClick={() => select(i)}
+              onClick={() => choose(i)}
               onKeyDown={(event) => {
                 const next =
                   event.key === "Home"
@@ -157,7 +179,7 @@ function ProductPreview() {
                           : null;
                 if (next === null) return;
                 event.preventDefault();
-                select(next);
+                choose(next);
                 document.getElementById("sample-tab-" + next)?.focus();
               }}
             >
@@ -212,48 +234,22 @@ function ProductPreview() {
 }
 export function Landing() {
   const [active, setActive] = useState(0);
-  useEffect(() => {
-    if (
-      !("IntersectionObserver" in window) ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    const elements = document.querySelectorAll<HTMLElement>(".reveal");
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          entry.target.removeAttribute("data-reveal");
-          observer.unobserve(entry.target);
-        });
-      },
-      { threshold: 0.08 },
-    );
-    elements.forEach((el) => {
-      if (el.getBoundingClientRect().top > innerHeight)
-        el.dataset.reveal = "waiting";
-      observer.observe(el);
-    });
-    return () => observer.disconnect();
-  }, []);
+  useEffect(() => initLandingMotion(setActive), []);
   return (
     <main className="landing">
       <div className="cinema">
-        <img
-          className="heroImage"
-          src={heroImage}
-          alt=""
-          fetchPriority="high"
-        />
+        <div className="heroArt"><img className="heroImage" src={heroImage} alt="" fetchPriority="high" /></div>
+        <div className="starField" aria-hidden="true">{Array.from({ length: 36 }, (_, i) => <i key={i} style={{ left: `${(i * 71 + 13) % 97}%`, top: `${(i * 37 + 11) % 77}%`, animationDelay: `${(i % 9) * -0.7}s` }} />)}</div>
+        <span className="satelliteFlight" aria-hidden="true"><i /></span>
         <Header />
         <section className="hero">
           <small className="heroEyebrow">
             AN INDEPENDENT AI AGENT WORKSPACE
           </small>
           <h1>
-            <span>Your agents.</span>
-            <span>A world of</span>
-            <span>possibility.</span>
+            <span className="heroLine"><span>Your agents.</span></span>
+            <span className="heroLine"><span>A world of</span></span>
+            <span className="heroLine"><span>possibility.</span></span>
           </h1>
           <p>
             Build agents that think, use tools, and get things done.
@@ -275,9 +271,8 @@ export function Landing() {
         <small>01 / THE POSSIBILITIES</small>
         <div>
           <h2>
-            From a passing thought
-            <br />
-            to <em>work in motion.</em>
+            <span className="lineMask"><span className="lineInner">From a passing thought</span></span>
+            <span className="lineMask"><span className="lineInner">to <em>work in motion.</em></span></span>
           </h2>
           <p>
             Bring your instructions, models, and tools together. Agenly gives
@@ -291,9 +286,8 @@ export function Landing() {
         <div className="sectionHeading">
           <small>02 / HOW IT WORKS</small>
           <h2>
-            A clear path.
-            <br />
-            <em>Every step of the way.</em>
+            <span className="lineMask"><span className="lineInner">A clear path.</span></span>
+            <span className="lineMask"><span className="lineInner"><em>Every step of the way.</em></span></span>
           </h2>
         </div>
         <div className="workflowGrid">
@@ -303,7 +297,7 @@ export function Landing() {
                 key={step.title}
                 aria-pressed={active === i}
                 className={active === i ? "active" : ""}
-                onClick={() => setActive(i)}
+                onClick={() => { markWorkflowInteraction(); setActive(i); }}
               >
                 <span className="stepIndex">0{i + 1}</span>
                 <span>
@@ -329,9 +323,8 @@ export function Landing() {
           <div>
             <small>03 / YOUR WORKSPACE</small>
             <h2>
-              Every agent.
-              <br />
-              <em>One clear view.</em>
+              <span className="lineMask"><span className="lineInner">Every agent.</span></span>
+              <span className="lineMask"><span className="lineInner"><em>One clear view.</em></span></span>
             </h2>
           </div>
           <p>
@@ -356,9 +349,8 @@ export function Landing() {
           <div>
             <small>04 / MODEL FREEDOM</small>
             <h2>
-              Choose your
-              <br />
-              <em>intelligence.</em>
+              <span className="lineMask"><span className="lineInner">Choose your</span></span>
+              <span className="lineMask"><span className="lineInner"><em>intelligence.</em></span></span>
             </h2>
           </div>
           <p>
@@ -384,9 +376,8 @@ export function Landing() {
         <div className="automationCopy">
           <small>05 / YOUR RHYTHM</small>
           <h2>
-            The right work.
-            <br />
-            At the <em>right time.</em>
+            <span className="lineMask"><span className="lineInner">The right work.</span></span>
+            <span className="lineMask"><span className="lineInner">At the <em>right time.</em></span></span>
           </h2>
           <p>
             Schedule it once. Make it a routine. Agent executions run in the
@@ -412,7 +403,7 @@ export function Landing() {
         <div className="pageWidth nightCopy">
           <small>SPACE TO STEP AWAY</small>
           <h2>
-            While you’re <em>elsewhere.</em>
+            <span className="lineMask"><span className="lineInner">While you’re <em>elsewhere.</em></span></span>
           </h2>
           <p>The browser can close. Your scheduled work continues.</p>
         </div>
@@ -423,9 +414,8 @@ export function Landing() {
         <div>
           <small>06 / A FEW ANSWERS</small>
           <h2>
-            Good questions.
-            <br />
-            <em>Clear answers.</em>
+            <span className="lineMask"><span className="lineInner">Good questions.</span></span>
+            <span className="lineMask"><span className="lineInner"><em>Clear answers.</em></span></span>
           </h2>
         </div>
         <div className="faqList">
@@ -445,9 +435,8 @@ export function Landing() {
         <small>YOUR NEXT CHAPTER STARTS HERE</small>
         <div className="between">
           <h2>
-            Give your ideas
-            <br />
-            <em>room to work.</em>
+            <span className="lineMask"><span className="lineInner">Give your ideas</span></span>
+            <span className="lineMask"><span className="lineInner"><em>room to work.</em></span></span>
           </h2>
           <CircleLink href={session ? "/workspace" : "/signup"}>
             GET STARTED

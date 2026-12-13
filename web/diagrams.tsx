@@ -27,6 +27,7 @@ export function AgentDiagram({ active }: { active: number }) {
       </defs>
       <ellipse cx="310" cy="210" rx="238" ry="150" className="diagramGuide" />
       <ellipse cx="310" cy="210" rx="185" ry="95" className="diagramGuide" />
+      <circle cx="548" cy="210" r="3" className="orbitMotionDot" />
       {[
         "M150 188 272 126",
         "M348 126 470 188",

@@ -1,0 +1,178 @@
+/* Motion only. Timings and easing are set from MOTION in motion.ts. */
+.scrollProgress {
+  position: fixed;
+  z-index: 100;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+.filmGrain {
+  position: fixed;
+  z-index: 99;
+  inset: -60px;
+  pointer-events: none;
+  opacity: .035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.8'/%3E%3C/svg%3E");
+  animation: grainShift 14s steps(6) infinite;
+}
+.cinema::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 230px 60px rgb(0 0 0 / 30%);
+}
+.landing header { position: fixed; top: 0; left: 0; right: 0; animation: navEnter 900ms var(--motion-ease) both; transition: transform 650ms var(--motion-ease); }
+.landing header::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--gutter)); background: rgb(8 9 10 / 77%); backdrop-filter: blur(14px); opacity: 0; transition: opacity 450ms ease; pointer-events: none; z-index: -1; }
+.landing header.is-scrolled::before { opacity: 1; }
+.landing header.nav-hidden { transform: translate3d(0, -110%, 0); }
+.landing header .btn { position: relative; overflow: hidden; }
+.landing header .btn::after { content: ""; position: absolute; inset: -1px; border: 1px solid currentColor; border-radius: inherit; opacity: 0; transform: translateX(-85%); pointer-events: none; }
+.landing header .btn:hover::after { animation: borderSweep 750ms var(--motion-ease) both; }
+.cinema { padding-top: 116px; }
+.heroArt { position: absolute; inset: -5% 0 -5%; z-index: -1; will-change: transform; }
+.heroImage { inset: 0; z-index: auto; animation: earthReveal 1800ms var(--motion-ease) both, earthDrift 28s 1800ms ease-in-out infinite alternate; transform-origin: 70% 68%; }
+.cinema .hero, .cinema .heroMeta, .cinema header { z-index: 2; position: relative; }
+.cinema header { position: fixed; }
+.cinema .heroMeta { position: absolute; }
+.starField { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.starField i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: var(--text); opacity: .16; animation: starTwinkle 7s ease-in-out infinite; }
+.starField i:nth-child(5n) { width: 1px; height: 1px; }
+.satelliteFlight { position: absolute; z-index: 1; top: 34%; left: 68%; width: 16px; height: 7px; opacity: .55; pointer-events: none; animation: satelliteTravel 32s ease-in-out infinite alternate; }
+.satelliteFlight::before { content: ""; position: absolute; left: 0; top: 2px; width: 16px; height: 3px; border: 1px solid var(--muted); transform: rotate(-14deg); }
+.satelliteFlight i { position: absolute; left: 7px; top: 0; width: 3px; height: 3px; border-radius: 50%; background: var(--text); animation: satelliteBlink 4s ease-in-out infinite; }
+.hero h1 span { animation: none; }
+.hero h1 .heroLine { display: block; overflow: hidden; padding-bottom: .06em; margin-bottom: -.06em; }
+.hero h1 .heroLine > span { display: block; transform: translate3d(0, 108%, 0); animation: heroLineIn 1000ms var(--motion-ease) forwards; }
+.hero h1 .heroLine:nth-child(2) > span { animation-delay: var(--motion-stagger); }
+.hero h1 .heroLine:nth-child(3) > span { animation-delay: calc(2 * var(--motion-stagger)); }
+.hero p { animation: fadeRise 1000ms 400ms var(--motion-ease) both; }
+.hero .circleLink { animation: fadeRise 1000ms 520ms var(--motion-ease) both; }
+.heroMeta > * { animation: fadeRise 1000ms 900ms var(--motion-ease) both; }
+.circleArrow { transform: translate3d(var(--magnet-x, 0px), var(--magnet-y, 0px), 0); transition: transform 260ms var(--motion-ease), background 250ms ease, color 250ms ease; }
+.circleArrow svg { transition: transform 400ms var(--motion-ease); }
+.circleLink:hover .circleArrow svg { transform: translate3d(3px, -3px, 0) rotate(12deg); }
+.motion-ready .reveal { opacity: 1; transform: none; }
+.motion-ready .reveal:not(.is-visible) { opacity: 1; transform: none; }
+.lineMask { display: block; overflow: hidden; padding-bottom: .075em; margin-bottom: -.075em; }
+.lineInner { display: block; }
+.motion-ready .reveal .lineInner { opacity: 0; transform: translate3d(0, 105%, 0); transition: opacity var(--motion-reveal) var(--motion-ease), transform var(--motion-reveal) var(--motion-ease); }
+.motion-ready .reveal.is-visible .lineInner { opacity: 1; transform: translate3d(0, 0, 0); }
+.motion-ready .reveal .lineMask:nth-child(2) .lineInner { transition-delay: var(--motion-stagger); }
+.motion-ready .reveal > small, .motion-ready .sectionHeading small, .motion-ready .automationCopy > small, .motion-ready .nightCopy small, .motion-ready .faqSection > div > small { opacity: 0; transform: translate3d(0, 10px, 0); letter-spacing: .25em; transition: opacity 850ms var(--motion-ease), transform 850ms var(--motion-ease), letter-spacing 850ms var(--motion-ease); }
+.motion-ready .reveal.is-visible > small, .motion-ready .reveal.is-visible .sectionHeading small, .motion-ready .reveal.is-visible .automationCopy > small, .motion-ready .reveal.is-visible .nightCopy small, .motion-ready .reveal.is-visible .faqSection > div > small { opacity: 1; transform: none; letter-spacing: .15em; }
+.motion-ready .sectionHeading, .motion-ready .nightCopy, .motion-ready .closing > small { border-top-color: transparent; position: relative; }
+.motion-ready .sectionHeading::before, .motion-ready .nightCopy::before, .motion-ready .closing > small::before { content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 1px; background: var(--line); transform: scaleX(0); transform-origin: left; transition: transform 1100ms var(--motion-ease); }
+.motion-ready .is-visible .sectionHeading::before, .motion-ready .is-visible .nightCopy::before, .motion-ready .closing.is-visible > small::before { transform: scaleX(1); }
+.motion-ready .workflowSteps button { opacity: 0; transform: translate3d(0, 20px, 0); transition: opacity 850ms var(--motion-ease), transform 850ms var(--motion-ease), color 220ms ease; }
+.motion-ready #workflow.is-visible .workflowSteps button { opacity: 1; transform: none; }
+.motion-ready #workflow.is-visible .workflowSteps button:nth-child(2) { transition-delay: 100ms; }
+.motion-ready #workflow.is-visible .workflowSteps button:nth-child(3) { transition-delay: 200ms; }
+.motion-ready #workflow.is-visible .workflowSteps button:nth-child(4) { transition-delay: 300ms; }
+.workflowSteps button > svg { transition: transform 450ms var(--motion-ease); }
+.workflowSteps button.active > svg { transform: rotate(45deg); }
+.workflowSteps button:hover > svg { transform: translate3d(3px, -3px, 0) rotate(12deg); }
+.motion-ready .agentDiagram ellipse { stroke-dasharray: 1600; stroke-dashoffset: 1600; transition: stroke-dashoffset 1300ms var(--motion-ease); }
+.motion-ready #workflow.is-visible .agentDiagram ellipse { stroke-dashoffset: 0; }
+.agentDiagram .diagramLink { stroke-dasharray: 5 8; animation: diagramFlow 12s linear infinite; }
+.motion-ready .agentDiagram .diagramNode { transform-box: fill-box; transform-origin: center; opacity: 0; transform: scale(.74); transition: opacity 750ms var(--motion-ease), transform 750ms var(--motion-ease); }
+.motion-ready #workflow.is-visible .diagramNode { opacity: 1; transform: scale(1); }
+.motion-ready #workflow.is-visible .diagramNode:nth-of-type(2) { transition-delay: 120ms; }
+.motion-ready #workflow.is-visible .diagramNode:nth-of-type(3) { transition-delay: 240ms; }
+.motion-ready #workflow.is-visible .diagramNode:nth-of-type(4) { transition-delay: 360ms; }
+.agentDiagram .diagramNode.active circle { filter: drop-shadow(0 0 8px rgb(238 239 237 / 50%)); }
+.orbitMotionDot { fill: var(--text); transform-origin: 310px 210px; animation: orbitDot 26s linear infinite; }
+.motion-ready .productWindow { opacity: 0; transform: perspective(1200px) rotateX(8deg) translate3d(0, 45px, 0); transform-origin: center top; transition: opacity 1150ms var(--motion-ease), transform 1150ms var(--motion-ease); }
+.motion-ready #product.is-visible .productWindow { opacity: 1; transform: perspective(1200px) rotateX(0) translate3d(0, 0, 0); }
+.productWindow { position: relative; overflow: hidden; }
+.productWindow::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--text); opacity: 0; pointer-events: none; transform: translateX(-100%); }
+.motion-ready #product.is-visible .productWindow::after { animation: panelSweep 1500ms 800ms var(--motion-ease) both; }
+.motion-ready .sampleAgents > button { animation: fadeRise 600ms var(--motion-ease) both; }
+.motion-ready .sampleAgents > button:nth-of-type(2) { animation-delay: 100ms; }
+.motion-ready .sampleAgents > button:nth-of-type(3) { animation-delay: 200ms; }
+.samplePanel { animation: fadeRise 550ms var(--motion-ease) both; }
+.samplePanel h3, .samplePanel > p, .sampleTask, .sampleOutput { animation: fadeRise 550ms var(--motion-ease) both; }
+.samplePanel h3 { animation-delay: 70ms; }
+.samplePanel > p { animation-delay: 140ms; }
+.sampleTask { animation-delay: 190ms; }
+.sampleOutput { animation-delay: 420ms; }
+.trace li { animation: fadeRise 430ms var(--motion-ease) both; }
+.trace li:nth-child(1) { animation-delay: 200ms; }
+.trace li:nth-child(2) { animation-delay: 310ms; }
+.trace li:nth-child(3) { animation-delay: 420ms; }
+.trace li svg { stroke-dasharray: 30; stroke-dashoffset: 30; animation: checkDraw 600ms var(--motion-ease) forwards; }
+.trace li:nth-child(2) svg { animation-delay: 320ms; }
+.trace li:nth-child(3) svg { animation-delay: 440ms; }
+.sampleStatus::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: statusPulse 3.6s ease-in-out infinite; }
+.motion-ready .scheduleDiagram > .diagramGuide, .motion-ready .scheduleDiagram > g > .diagramLink { stroke-dasharray: 450; stroke-dashoffset: 450; transition: stroke-dashoffset 1200ms var(--motion-ease); }
+.motion-ready #automation.is-visible .scheduleDiagram > .diagramGuide, .motion-ready #automation.is-visible .scheduleDiagram > g > .diagramLink { stroke-dashoffset: 0; }
+.motion-ready .scheduleDiagram > g { opacity: 0; transform: translate3d(-24px, 0, 0); transition: opacity 850ms var(--motion-ease), transform 850ms var(--motion-ease); }
+.motion-ready #automation.is-visible .scheduleDiagram > g { opacity: 1; transform: none; }
+.motion-ready #automation.is-visible .scheduleDiagram > g:nth-of-type(2) { transition-delay: 170ms; }
+.motion-ready #automation.is-visible .scheduleDiagram > g:nth-of-type(3) { transition-delay: 340ms; }
+.scheduleDiagram > g .diagramArrow { stroke-dasharray: 25; stroke-dashoffset: 25; }
+.motion-ready #automation.is-visible .scheduleDiagram > g .diagramArrow { animation: checkDraw 650ms 900ms var(--motion-ease) forwards; }
+.scheduleDiagram > g:last-of-type .diagramArrow { transform-origin: 480px 300px; }
+.motion-ready #automation.is-visible .scheduleDiagram > g:last-of-type .diagramArrow { animation: checkDraw 650ms 900ms var(--motion-ease) forwards, clockHand 20s 1600ms linear infinite; }
+.nightSection { position: relative; }
+.nightCopy { position: sticky; top: 110px; z-index: 2; }
+.nightScene { transform: translate3d(calc(var(--scene-progress, 0) * -2%), 0, 0); }
+.nightCopy h2 .lineMask:nth-child(1) .lineInner { transition-delay: 100ms; }
+.nightCopy h2 .lineMask:nth-child(2) .lineInner { transition-delay: 220ms; }
+.faqList details { interpolate-size: allow-keywords; }
+.faqList details::details-content { overflow: clip; block-size: 0; opacity: 0; transition: block-size 550ms var(--motion-ease), opacity 400ms ease 100ms; }
+.faqList details[open]::details-content { block-size: auto; opacity: 1; }
+.faqList details:hover { border-top-color: rgb(238 239 237 / 38%); }
+.faqList details[open] summary svg { transform: rotate(45deg); }
+.auth form.auth-animated { animation: fadeRise 1050ms var(--motion-ease) both; }
+.auth::before { animation: authEarth 26s ease-in-out infinite alternate; }
+.auth label { transition: transform 350ms var(--motion-ease); }
+.auth label:focus-within { transform: translate3d(0, -3px, 0); }
+.auth input:focus { box-shadow: 0 0 0 3px rgb(238 239 237 / 7%); }
+.password button { display: grid; place-items: center; }
+.password .eyeIcon { grid-area: 1 / 1; transition: opacity 250ms ease, transform 250ms ease; opacity: 1; transform: scale(1); }
+.password .eyeIcon.hidden { opacity: 0; transform: scale(.8); }
+.submitRing { width: 15px; height: 15px; border: 1px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: ringSpin 1s linear infinite; }
+.submitCheck { animation: checkPop 450ms var(--motion-ease) both; }
+@keyframes navEnter { from { opacity: 0; transform: translate3d(0, -20px, 0); } to { opacity: 1; transform: none; } }
+@keyframes heroLineIn { to { transform: translate3d(0, 0, 0); } }
+@keyframes fadeRise { from { opacity: 0; transform: translate3d(0, 18px, 0); } to { opacity: 1; transform: none; } }
+@keyframes earthReveal { from { opacity: 0; transform: scale(1.15); } to { opacity: .78; transform: scale(1); } }
+@keyframes earthDrift { from { transform: scale(1); } to { transform: scale(1.035) translate3d(-.7%, -.5%, 0); } }
+@keyframes starTwinkle { 0%, 100% { opacity: .08; } 45% { opacity: .45; } }
+@keyframes satelliteTravel { from { transform: translate3d(-20px, 10px, 0) rotate(-5deg); } to { transform: translate3d(54px, -28px, 0) rotate(5deg); } }
+@keyframes satelliteBlink { 0%, 85%, 100% { opacity: .12; } 88%, 92% { opacity: 1; } }
+@keyframes grainShift { 0% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(-10px, 14px, 0); } 100% { transform: translate3d(9px, -8px, 0); } }
+@keyframes borderSweep { 30% { opacity: .3; } 100% { opacity: 0; transform: translateX(85%); } }
+@keyframes diagramFlow { to { stroke-dashoffset: -130; } }
+@keyframes orbitDot { to { transform: rotate(360deg); } }
+@keyframes panelSweep { 25% { opacity: .22; } 100% { opacity: 0; transform: translateX(100%); } }
+@keyframes checkDraw { to { stroke-dashoffset: 0; } }
+@keyframes clockHand { to { transform: rotate(360deg); } }
+@keyframes statusPulse { 50% { opacity: .25; transform: scale(1.5); } }
+@keyframes authEarth { from { transform: scale(1); } to { transform: scale(1.045); } }
+@keyframes ringSpin { to { transform: rotate(360deg); } }
+@keyframes checkPop { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: scale(1); } }
+@media (max-width: 800px) {
+  .cinema { padding-top: 92px; }
+  .satelliteFlight { display: none; }
+  .filmGrain { opacity: .025; }
+  .nightCopy { position: relative; top: auto; }
+  .nightScene { transform: none; }
+  .landing header.nav-hidden { transform: none; }
+  .agentDiagram .diagramLink { animation-duration: 18s; }
+}
+@media (max-width: 540px) { .cinema { padding-top: 82px; } }
+@media (prefers-reduced-motion: reduce) {
+  .landing *, .landing *::before, .landing *::after, .auth *, .auth *::before, .auth *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .filmGrain, .satelliteFlight { display: none; }
+  .heroArt, .heroImage, .nightScene { transform: none !important; }
+  .hero h1 .heroLine > span, .hero p, .hero .circleLink, .heroMeta > *, .landing header, .auth form.auth-animated { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .motion-ready .reveal .lineInner, .motion-ready .reveal > small, .motion-ready .sectionHeading small, .motion-ready .automationCopy > small, .motion-ready .nightCopy small, .motion-ready .faqSection > div > small, .motion-ready .workflowSteps button, .motion-ready .productWindow, .motion-ready .sampleAgents > button, .motion-ready .scheduleDiagram > g, .motion-ready .agentDiagram .diagramNode { opacity: 1 !important; transform: none !important; }
+  .agentDiagram ellipse, .scheduleDiagram > .diagramGuide, .scheduleDiagram > g > .diagramLink, .scheduleDiagram > g .diagramArrow, .trace li svg { stroke-dashoffset: 0 !important; }
+  .motion-ready .sectionHeading::before, .motion-ready .nightCopy::before, .motion-ready .closing > small::before { transform: none !important; }
+}

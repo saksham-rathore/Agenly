@@ -1,11 +1,14 @@
 import { createRoot } from "react-dom/client";
-import { useState, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowRight, Check, Eye, EyeOff } from "lucide-react";
 import "@fontsource/ibm-plex-sans/latin-300.css";
 import "@fontsource/ibm-plex-sans/latin-400.css";
 import "@fontsource/ibm-plex-sans/latin-500.css";
 import "@fontsource/ibm-plex-sans/latin-600.css";
 import "./style.css";
+import "lenis/dist/lenis.css";
+import "./motion.css";
+import { initAuthMotion } from "./motion";
 import { Landing } from "./landing";
 import { Brand, session, api } from "./shared";
 import { Workspace } from "./workspace";
@@ -13,7 +16,9 @@ import { Workspace } from "./workspace";
 function Auth({ signup }: { signup: boolean }) {
   const [shown, toggle] = useState(false),
     [error, fail] = useState(""),
-    [busy, set] = useState(false);
+    [busy, set] = useState(false),
+    [done, complete] = useState(false);
+  useEffect(() => initAuthMotion(), []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     set(true);
@@ -26,6 +31,9 @@ function Auth({ signup }: { signup: boolean }) {
         data,
       );
       sessionStorage.setItem("agenly", JSON.stringify(result));
+      complete(true);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        await new Promise((resolve) => setTimeout(resolve, 380));
       location.replace("/workspace");
     } catch (e) {
       fail((e as Error).message);
@@ -88,7 +96,8 @@ function Auth({ signup }: { signup: boolean }) {
               aria-label={shown ? "Hide password" : "Show password"}
               onClick={() => toggle(!shown)}
             >
-              {shown ? <EyeOff /> : <Eye />}
+              <Eye className={shown ? "eyeIcon hidden" : "eyeIcon"} />
+              <EyeOff className={shown ? "eyeIcon" : "eyeIcon hidden"} />
             </button>
           </span>
         </label>
@@ -98,8 +107,8 @@ function Auth({ signup }: { signup: boolean }) {
           </p>
         )}
         <button disabled={busy} className="btn dark">
-          {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
-          <ArrowRight />
+          {busy ? done ? "Done" : "Please wait…" : signup ? "Create account" : "Sign in"}
+          {busy ? done ? <Check className="submitCheck" /> : <span className="submitRing" aria-hidden="true" /> : <ArrowRight />}
         </button>
         <div>
           {signup ? "Already have an account?" : "New to Agenly?"}{" "}
