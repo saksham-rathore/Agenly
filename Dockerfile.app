@@ -1,4 +1,5 @@
 FROM node:24-alpine
+RUN apk add --no-cache git
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./

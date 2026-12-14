@@ -13,8 +13,9 @@ import { providerFor } from '../providers/registry.js';
 import { toolNames } from '../tools/registry.js';
 import { enqueueExecution, requestCancellation } from '../execution/service.js';
 import { nextCronRun, syncAutomation, validateNotificationUrl } from '../automation/service.js';
+import { projectRoutes } from './projects.js';
 
-const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.body.apiKey', 'res.headers.authorization'] }, bodyLimit: 1_000_000 });
+const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.body.apiKey', 'req.body.githubToken', '*.githubToken', '*.githubTokenEncrypted', 'res.headers.authorization'] }, bodyLimit: 1_000_000 });
 declare module 'fastify' { interface FastifyRequest { userId: string } }
 await app.register(cors, { origin: false });
 await app.register(helmet);
@@ -64,6 +65,7 @@ app.addHook('onRequest', async (request, reply) => {
 });
 const uid = (request: FastifyRequest) => request.userId;
 const params = (request: { params: unknown }) => z.object({ id: z.string() }).parse(request.params).id;
+projectRoutes(app);
 
 app.get('/health', async () => ({ ok: true }));
 app.get('/ready', async (_request, reply) => {

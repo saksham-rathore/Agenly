@@ -1,38 +1,20 @@
-import { mkdir, readFile, writeFile, readdir, realpath } from 'node:fs/promises';
-import { resolve, dirname, sep } from 'node:path';
+import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import type { ToolDefinition, ToolCall } from '../providers/types.js';
 import { config } from '../config.js';
+import { safeDirectory, containedPath } from './paths.js';
 
 type ToolContext = { userId: string; agentId: string; executionId: string; signal: AbortSignal };
 type Tool = { definition: ToolDefinition; safeParallel: boolean; execute: (args: Record<string, unknown>, context: ToolContext) => Promise<string> };
 
 async function workspace(context: ToolContext): Promise<string> {
-  const root = resolve(config.WORKSPACE_ROOT);
-  await mkdir(root, { recursive: true });
-  const actualRoot = await realpath(root);
-  const path = resolve(root, context.userId, context.agentId, context.executionId);
-  await mkdir(path, { recursive: true });
-  const actual = await realpath(path);
-  if (!actual.startsWith(actualRoot + sep)) throw new Error('Workspace escapes configured root');
-  return actual;
+  return safeDirectory(config.WORKSPACE_ROOT, [context.userId, context.agentId, context.executionId]);
 }
 
 async function scopedPath(context: ToolContext, name: string): Promise<string> {
   const root = await workspace(context);
-  const path = resolve(root, name);
-  if (path !== root && !path.startsWith(root + sep)) throw new Error('Path escapes agent workspace');
-  if (path === root) return root;
-  const parent = await realpath(dirname(path));
-  if (parent !== root && !parent.startsWith(root + sep)) throw new Error('Symlink escapes agent workspace');
-  try {
-    const target = await realpath(path);
-    if (target !== root && !target.startsWith(root + sep)) throw new Error('Symlink escapes agent workspace');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  return path;
+  return containedPath(root, name);
 }
 
 const pathSchema = z.object({ path: z.string().min(1) });

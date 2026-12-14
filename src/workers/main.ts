@@ -6,6 +6,7 @@ import { db, redis, executionQueue, automationQueue } from '../infra.js';
 import { AgentOrchestrator } from '../execution/orchestrator.js';
 import { dispatchAutomation, notifyCompletion, reconcileAutomations } from '../automation/service.js';
 import { enqueueExecution } from '../execution/service.js';
+import { processProject } from '../projects/service.js';
 
 const orchestrator = new AgentOrchestrator();
 const log = pino();
@@ -28,8 +29,12 @@ const automations = new Worker('automations', async job => {
   if (job.name === 'notify') return notifyCompletion(String(job.data.automationId), String(job.data.executionId), String(job.data.status));
   return dispatchAutomation(String(job.data.automationId), job.id ?? String(job.timestamp));
 }, connection);
+const projects = new Worker('projects', async job => {
+  if (!['clone', 'sync'].includes(job.name)) throw new Error('Invalid project job');
+  await processProject(String(job.data.userId), String(job.data.projectId), job.name as 'clone' | 'sync');
+}, { connection: redis, concurrency: 2 });
 
-for (const worker of [executions, automations]) worker.on('error', error => log.error({ error }, 'Worker error'));
+for (const worker of [executions, automations, projects]) worker.on('error', error => log.error({ error }, 'Worker error'));
 await reconcileAutomations();
 // Recover jobs whose worker died after the lease expired. BullMQ normally retries stalled jobs;
 // this scan also covers a queue acknowledgement lost while PostgreSQL remained RUNNING.
@@ -43,5 +48,5 @@ await recover();
 const recovery = setInterval(() => { void recover().catch(error => log.error({ error }, 'Recovery scan failed')); }, 30_000);
 log.info({ workspace: config.WORKSPACE_ROOT }, 'Workers started');
 
-const stop = async () => { clearInterval(recovery); await Promise.all([executions.close(), automations.close()]); await db.$disconnect(); await redis.quit(); process.exit(0); };
+const stop = async () => { clearInterval(recovery); await Promise.all([executions.close(), automations.close(), projects.close()]); await db.$disconnect(); await redis.quit(); process.exit(0); };
 process.on('SIGTERM', stop); process.on('SIGINT', stop);

@@ -37,6 +37,12 @@ On Windows, run `./scripts/start-local.ps1` to start the local PostgreSQL and Re
 
 ## API
 
+### GitHub projects
+
+`POST /projects` accepts `{ "repoUrl": "https://github.com/owner/repo", "githubToken": "optional private-repository token" }` and returns a `CLONING` project. The worker clones it in the background; poll `GET /projects/:id` for `READY` or `FAILED`. `GET /projects` lists your projects, `POST /projects/:id/sync` fetches and resets the project checkout, and `DELETE /projects/:id` removes its files and row (busy projects must finish first). Tokens are encrypted and excluded from responses and logs.
+
+Set `GITHUB_ALLOWED_HOSTS=github.com`, `GITHUB_GIT_TIMEOUT_SECONDS=120`, and `GITHUB_MAX_REPO_MB=512`. Only strict GitHub HTTPS URLs are accepted. Clones disable hooks, submodules, credential prompts, and redirects. Repository size is monitored during Git operations and checked again at completion; the polling cap can temporarily overshoot between checks. Use a filesystem quota for a hard storage ceiling. Install Git for native processes; `Dockerfile.app` includes it. The API and worker must share `WORKSPACE_ROOT` at the same absolute path. Project checkouts live under `<userId>/projects/<projectId>/repo`.
+
 All routes except `/health`, `/ready`, `/auth/register`, and `/auth/login` require `Authorization: Bearer <JWT>`. Create a credential before an agent. An agent has its own prompt, model, tool allowlist, limits, and workspace. POST `/executions` with `{ "agentId": "...", "input": "..." }`; GET `/executions/:id/events` streams persisted and live SSE events with `Last-Event-ID` support. POST `/executions/:id/cancel` requests cancellation. Automations use IANA time zones and a five-field cron expression or `runAt` ISO timestamp.
 
 ## Operational limits
