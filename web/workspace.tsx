@@ -63,6 +63,12 @@ type Schedule = {
   runAt?: string;
   timezone: string;
   nextRunAt?: string;
+  agentId: string;
+  prompt: string;
+  projectId?: string;
+  threadMode: string;
+  retryLimit: number;
+  notifyUrl?: string;
 };
 type Usage = {
   inputTokens: number;
@@ -267,6 +273,9 @@ export function Workspace() {
     [hint, note] = useState(""),
     [recurring, repeat] = useState(false);
   const [history, view] = useState<Run[]>([]);
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [preview, setPreview] = useState<{ nextRuns: string[]; description: string }>();
+  const schedule = schedules.find(s => s.id === id);
   const agent = agents.find((a) => a.id === id);
   async function refresh() {
     fail("");
@@ -287,6 +296,7 @@ export function Workspace() {
       setRuns(r);
       setSchedules(s);
       setTools(t.tools);
+      if (section === 'automations' || section === 'agents') setProjects(await api('/projects'));
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -321,7 +331,8 @@ export function Workspace() {
     fail("");
     pick(value);
     choose("openai");
-    repeat(false);
+    repeat(Boolean(schedules.find(s => s.id === value)?.cron));
+    setPreview(undefined);
     connect(
       agents.find((a) => a.id === value)?.credentialId || keys[0]?.id || "",
     );
@@ -371,10 +382,11 @@ export function Workspace() {
       if (modal === "Automation") {
         if (v.runAt && Date.parse(v.runAt) <= Date.now())
           throw Error("Choose a time in the future.");
-        await api("/automations", "POST", {
+        await api("/automations" + (schedule ? '/' + schedule.id : ''), schedule ? 'PATCH' : 'POST', {
           ...v,
           runAt: v.runAt ? new Date(v.runAt).toISOString() : undefined,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          projectId: v.projectId || null,
+          notifyUrl: v.notifyUrl || null,
           retryLimit: Number(v.retryLimit),
         });
         if (section !== "automations") {
@@ -389,7 +401,7 @@ export function Workspace() {
   const agentSelect = (
     <label>
       Agent
-      <select name="agentId" defaultValue={id || agents[0]?.id} required>
+      <select name="agentId" defaultValue={schedule?.agentId || id || agents[0]?.id} required>
         {agents.map((a) => (
           <option key={a.id} value={a.id}>
             {a.name}
@@ -587,6 +599,11 @@ export function Workspace() {
                           ? "Next " + date(s.nextRunAt)
                           : s.status}
                       </span>
+                      <button disabled={busy} onClick={() => open('Automation', s.id)}>Edit</button>
+                      <button disabled={busy} onClick={() => void action(async () => {
+                        const run = await api<{ threadId: string }>(`/automations/${s.id}/run`, 'POST');
+                        location.assign(`/workspace/threads?thread=${run.threadId}`);
+                      })}>Run now</button>
                       <button
                         disabled={busy}
                         onClick={() =>
@@ -835,15 +852,15 @@ export function Workspace() {
                   {agentSelect}
                   <label>
                     Name
-                    <input name="name" required maxLength={100} />
+                    <input name="name" required maxLength={100} defaultValue={schedule?.name} />
                   </label>
                   <label>
                     Task
-                    <textarea name="prompt" required maxLength={100000} />
+                    <textarea name="prompt" required maxLength={100000} defaultValue={schedule?.prompt} />
                   </label>
                   <label>
                     Schedule
-                    <select onChange={(e) => repeat(e.target.value === "cron")}>
+                    <select value={recurring ? 'cron' : 'once'} onChange={(e) => repeat(e.target.value === "cron")}>
                       <option value="once">Once</option>
                       <option value="cron">Recurring</option>
                     </select>
@@ -854,11 +871,12 @@ export function Workspace() {
                       <input
                         required
                         name="cron"
+                        defaultValue={schedule?.cron}
                         placeholder="0 9 * * 1-5"
                         pattern="(\S+\s+){4}\S+"
                       />
                     ) : (
-                      <input required type="datetime-local" name="runAt" />
+                      <input required type="datetime-local" name="runAt" defaultValue={schedule?.runAt ? new Date(Date.parse(schedule.runAt) - new Date(schedule.runAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''} />
                     )}
                     {recurring && (
                       <span>
@@ -866,6 +884,15 @@ export function Workspace() {
                       </span>
                     )}
                   </label>
+                  <label>Timezone<input name="timezone" required defaultValue={schedule?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone} /></label>
+                  <label>Project<select name="projectId" defaultValue={schedule?.projectId || ''}><option value="">Agent's default project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+                  <label>Thread behavior<select name="threadMode" defaultValue={schedule?.threadMode || 'NEW_THREAD_EACH_RUN'}><option value="NEW_THREAD_EACH_RUN">New thread for each run</option><option value="SAME_THREAD">Continue the same thread</option></select></label>
+                  <label>Status<select name="status" defaultValue={schedule?.status || 'ACTIVE'}><option value="ACTIVE">Active</option><option value="PAUSED">Paused</option></select></label>
+                  <label>Notification URL (optional)<input type="url" name="notifyUrl" defaultValue={schedule?.notifyUrl || ''} /></label>
+                  {recurring && <><button type="button" disabled={busy} onClick={event => {
+                    const form = new FormData(event.currentTarget.form!);
+                    void action(async () => { setPreview(await api('/automations/preview?' + new URLSearchParams({ cron: String(form.get('cron')), timezone: String(form.get('timezone')) }))); });
+                  }}>Preview next runs</button>{preview && <div><p>{preview.description}</p><ol>{preview.nextRuns.map(time => <li key={time}>{date(time)}</li>)}</ol></div>}</>}
                   <label>
                     Retries
                     <input
@@ -874,7 +901,7 @@ export function Workspace() {
                       min="0"
                       max="10"
                       required
-                      defaultValue={2}
+                      defaultValue={schedule?.retryLimit ?? 2}
                     />
                   </label>
                 </>

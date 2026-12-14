@@ -49,6 +49,12 @@ Open Projects or Threads in the workspace. Project pages use `/workspace/p/:proj
 
 The first message titles an unnamed thread. Earlier turns seed the model context, with the existing token-budget trimming; queued messages in one thread execute in order. Project threads use branches `agenly/<threadId>` and persistent worktrees under `<userId>/projects/<projectId>/threads/<threadId>`. `GET /threads/:id/changes` returns changed files, untracked files, and a unified diff against the project's current default branch. `git_diff` is opt-in, like every tool. Toolbox worktrees mount Git metadata read-only, allowing status/diff and file edits but preventing changes to shared repository metadata. Ensure the toolbox's UID 1000 can write workspace files. The Changes API uses host Git and works without a Docker daemon.
 
+### Scheduled tasks
+
+`PATCH /automations/:id` edits name, prompt, agent, project, cron or runAt, timezone, retryLimit, notifyUrl, status, and threadMode. Setting cron clears the old runAt (and vice versa); nullable projectId/notifyUrl clear those settings. `POST /automations/:id/run` runs immediately, including paused tasks, without changing the next scheduled run. `GET /automations/preview?cron=0%209%20*%20*%201-5&timezone=UTC` returns `nextRuns` (five ISO timestamps) and a description. Timezones are IANA identifiers; the preview handles daylight saving time.
+
+Scheduled runs appear as tagged threads in the workspace. `NEW_THREAD_EACH_RUN` is the default; `SAME_THREAD` keeps the conversation across runs. Changing the task's project starts a different thread. Retries stay in the initial run's thread, with `retryLimit` counting additional attempts after the initial execution; zero disables retries. Completed and cancelled executions are never retried. Editing a one-time schedule removes its old pending job, and workers ignore stale dispatches.
+
 All routes except `/health`, `/ready`, `/auth/register`, and `/auth/login` require `Authorization: Bearer <JWT>`. Create a credential before an agent. An agent has its own prompt, model, tool allowlist, limits, and workspace. POST `/executions` with `{ "agentId": "...", "input": "..." }`; GET `/executions/:id/events` streams persisted and live SSE events with `Last-Event-ID` support. POST `/executions/:id/cancel` requests cancellation. Automations use IANA time zones and a five-field cron expression or `runAt` ISO timestamp.
 
 ## Operational limits

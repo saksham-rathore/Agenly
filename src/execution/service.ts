@@ -19,7 +19,7 @@ export async function enqueueExecution(userId: string, agentId: string, input: s
     const data = { userId, agentId, input, automationId, retryAttempt, dispatchKey, threadId };
     execution = threadId ? await db.$transaction(async tx => {
       const thread = await tx.thread.findFirst({ where: { id: threadId, userId } });
-      if (!thread || thread.archivedAt) throw new Error('Active thread not found');
+      if (!thread || thread.archivedAt && !automationId) throw new Error('Active thread not found');
       if (thread.projectId) {
         await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${thread.projectId} AND "userId" = ${userId} FOR UPDATE`;
         if (!await tx.project.findFirst({ where: { id: thread.projectId, userId, status: 'READY' } })) throw new Error('Ready project not found');

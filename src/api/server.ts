@@ -1,5 +1,6 @@
 import Fastify, { type FastifyRequest } from 'fastify';
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { join, extname } from 'node:path';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -12,7 +13,8 @@ import { encrypt, decrypt, issueToken, verifyToken } from '../security.js';
 import { providerFor } from '../providers/registry.js';
 import { toolNames } from '../tools/registry.js';
 import { enqueueExecution, requestCancellation } from '../execution/service.js';
-import { nextCronRun, syncAutomation, validateNotificationUrl } from '../automation/service.js';
+import { nextCronRun, syncAutomation, validateNotificationUrl, dispatchAutomation } from '../automation/service.js';
+import { automationBody, automationFields, previewSchedule, validateTimezone } from '../automation/schedule.js';
 import { projectRoutes } from './projects.js';
 import { threadRoutes } from './threads.js';
 
@@ -29,9 +31,6 @@ const agentBody = z.object({ name: z.string().min(1).max(100), systemPrompt: z.s
   enabledTools: z.array(z.string()).default([]), maxIterations: z.number().int().min(1).max(100).default(20), maxOutputTokens: z.number().int().min(1).max(32768).default(4096),
   tokenBudget: z.number().int().min(1).max(10_000_000).default(100000), timeoutSeconds: z.number().int().min(1).max(3600).default(600),
   inputPricePerMillion: z.number().nonnegative().optional(), outputPricePerMillion: z.number().nonnegative().optional() });
-const automationBody = z.object({ agentId: z.string(), name: z.string().min(1).max(100), prompt: z.string().min(1).max(100_000),
-  cron: z.string().optional(), runAt: z.string().datetime().optional(), timezone: z.string().default('UTC'), retryLimit: z.number().int().min(0).max(10).default(2), notifyUrl: z.string().url().optional() })
-  .refine(v => Boolean(v.cron) !== Boolean(v.runAt), 'Set exactly one of cron or runAt');
 
 app.setErrorHandler((error, _request, reply) => {
   if ((error as { statusCode?: number }).statusCode === 429) return reply.code(429).send({ error: 'Too many requests' });
@@ -180,31 +179,52 @@ app.get('/executions/:id/events', async (request, reply) => {
 });
 
 app.get('/automations', async request => db.automation.findMany({ where: { userId: uid(request) }, orderBy: { createdAt: 'desc' } }));
+app.get('/automations/preview', async request => {
+  const query = z.object({ cron: z.string().min(1).max(200), timezone: z.string().min(1).max(100).default('UTC') }).parse(request.query);
+  return previewSchedule(query.cron, query.timezone);
+});
 app.post('/automations', async (request, reply) => {
   const body = automationBody.parse(request.body);
   if (!await db.agent.findFirst({ where: { id: body.agentId, userId: uid(request) } })) throw new Error('Agent not found');
+  if (body.projectId && !await db.project.findFirst({ where: { id: body.projectId, userId: uid(request) } })) throw new Error('Project not found');
+  validateTimezone(body.timezone);
   validateNotificationUrl(body.notifyUrl);
   if (body.cron) nextCronRun(body.cron, body.timezone);
   if (body.runAt && new Date(body.runAt).getTime() <= Date.now()) throw new Error('runAt must be in the future');
   const automation = await db.automation.create({ data: { ...body, userId: uid(request), runAt: body.runAt ? new Date(body.runAt) : undefined } });
-  await syncAutomation(automation.id);
+  await syncAutomation(automation.id, uid(request));
   return reply.code(201).send(automation);
 });
 app.patch('/automations/:id', async request => {
-  const body = z.object({ status: z.enum(['ACTIVE', 'PAUSED']) }).parse(request.body);
-  const updated = await db.automation.updateMany({ where: { id: params(request), userId: uid(request) }, data: body });
-  if (!updated.count) throw new Error('Automation not found');
-  await syncAutomation(params(request));
-  return db.automation.findUniqueOrThrow({ where: { id: params(request) } });
+  const patch = automationFields.partial().parse(request.body);
+  const previous = await db.automation.findFirst({ where: { id: params(request), userId: uid(request) } });
+  if (!previous) throw new Error('Automation not found');
+  const body = automationBody.parse({ ...previous, runAt: previous.runAt?.toISOString() ?? null, ...patch,
+    ...(patch.cron && patch.runAt === undefined ? { runAt: null } : {}), ...(patch.runAt && patch.cron === undefined ? { cron: null } : {}) });
+  if (!await db.agent.findFirst({ where: { id: body.agentId, userId: uid(request) } })) throw new Error('Agent not found');
+  if (body.projectId && !await db.project.findFirst({ where: { id: body.projectId, userId: uid(request) } })) throw new Error('Project not found');
+  validateTimezone(body.timezone);
+  validateNotificationUrl(body.notifyUrl);
+  if (body.cron) nextCronRun(body.cron, body.timezone);
+  if (patch.runAt && new Date(patch.runAt).getTime() <= Date.now()) throw new Error('runAt must be in the future');
+  await db.automation.updateMany({ where: { id: previous.id, userId: uid(request) }, data: { ...body, runAt: body.runAt ? new Date(body.runAt) : null } });
+  await syncAutomation(previous.id, uid(request), previous);
+  return db.automation.findFirstOrThrow({ where: { id: previous.id, userId: uid(request) } });
+});
+app.post('/automations/:id/run', async (request, reply) => {
+  z.object({}).parse(request.body ?? {});
+  if (!await db.automation.findFirst({ where: { id: params(request), userId: uid(request) } })) throw new Error('Automation not found');
+  const execution = await dispatchAutomation(params(request), `manual-${randomUUID()}`, { userId: uid(request), manual: true });
+  return reply.code(202).send({ id: execution!.id, threadId: execution!.threadId, status: execution!.status });
 });
 app.get('/automations/:id/history', async request => {
   if (!await db.automation.findFirst({ where: { id: params(request), userId: uid(request) } })) throw new Error('Automation not found');
-  return db.execution.findMany({ where: { automationId: params(request) }, orderBy: { createdAt: 'desc' }, take: 100 });
+  return db.execution.findMany({ where: { automationId: params(request), userId: uid(request) }, orderBy: { createdAt: 'desc' }, take: 100 });
 });
 app.delete('/automations/:id', async (request, reply) => {
   const updated = await db.automation.updateMany({ where: { id: params(request), userId: uid(request) }, data: { status: 'PAUSED' } });
   if (!updated.count) throw new Error('Automation not found');
-  await syncAutomation(params(request));
+  await syncAutomation(params(request), uid(request));
   return reply.code(204).send();
 });
 

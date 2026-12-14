@@ -5,7 +5,7 @@ import { config } from '../config.js';
 import { db, redis, executionQueue, automationQueue } from '../infra.js';
 import { AgentOrchestrator } from '../execution/orchestrator.js';
 import { dispatchAutomation, notifyCompletion, reconcileAutomations } from '../automation/service.js';
-import { enqueueExecution } from '../execution/service.js';
+import { completeScheduledExecution } from '../automation/completion.js';
 import { processProject } from '../projects/service.js';
 
 const orchestrator = new AgentOrchestrator();
@@ -14,20 +14,11 @@ const connection = { connection: redis, concurrency: 8 };
 const executions = new Worker('executions', async job => {
   const executionId = String(job.data.executionId);
   await orchestrator.run(executionId);
-  const execution = await db.execution.findUniqueOrThrow({ where: { id: executionId }, include: { automation: true } });
-  if (!['COMPLETED', 'FAILED', 'CANCELLED'].includes(execution.status)) return;
-  if (execution.automation) {
-    if (execution.status === 'FAILED' && execution.retryAttempt < execution.automation.retryLimit) {
-      await enqueueExecution(execution.userId, execution.agentId, execution.input, execution.automation.id, execution.retryAttempt + 1, `retry:${execution.id}`);
-    } else {
-      await automationQueue.add('notify', { automationId: execution.automation.id, executionId: execution.id, status: execution.status },
-        { jobId: `notify-${execution.id}`, attempts: 3, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 1000 });
-    }
-  }
+  await completeScheduledExecution(executionId);
 }, connection);
 const automations = new Worker('automations', async job => {
   if (job.name === 'notify') return notifyCompletion(String(job.data.automationId), String(job.data.executionId), String(job.data.status));
-  return dispatchAutomation(String(job.data.automationId), job.id ?? String(job.timestamp));
+  return dispatchAutomation(String(job.data.automationId), job.id ?? String(job.timestamp), { userId: job.data.userId, scheduleRunAt: job.data.scheduleRunAt });
 }, connection);
 const projects = new Worker('projects', async job => {
   if (!['clone', 'sync'].includes(job.name)) throw new Error('Invalid project job');
