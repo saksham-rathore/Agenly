@@ -21,6 +21,17 @@ enum AutomationStatus {
   PAUSED
 }
 
+enum ProjectStatus {
+  CLONING
+  READY
+  FAILED
+}
+
+enum ThreadMode {
+  NEW_THREAD_EACH_RUN
+  SAME_THREAD
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -30,6 +41,8 @@ model User {
   agents       Agent[]
   executions   Execution[]
   automations  Automation[]
+  projects     Project[]
+  threads      Thread[]
 }
 
 model Credential {
@@ -51,6 +64,10 @@ model Agent {
   userId                String
   user                  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   name                  String
+  description           String?     @db.Text
+  templateKey           String?
+  defaultProjectId      String?
+  defaultProject        Project?    @relation(fields: [defaultProjectId], references: [id], onDelete: SetNull)
   systemPrompt          String      @db.Text
   credentialId          String
   credential            Credential  @relation(fields: [credentialId], references: [id])
@@ -66,6 +83,7 @@ model Agent {
   updatedAt             DateTime    @updatedAt
   executions            Execution[]
   automations           Automation[]
+  threads               Thread[]
   @@unique([userId, name])
   @@index([userId, updatedAt])
 }
@@ -76,6 +94,8 @@ model Execution {
   user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   agentId         String
   agent           Agent           @relation(fields: [agentId], references: [id])
+  threadId        String?
+  thread          Thread?         @relation(fields: [threadId], references: [id], onDelete: SetNull)
   automationId    String?
   retryAttempt    Int             @default(0)
   dispatchKey     String?         @unique
@@ -98,6 +118,7 @@ model Execution {
   @@index([userId, createdAt])
   @@index([status, leaseExpiresAt])
   @@index([automationId, createdAt])
+  @@index([threadId, createdAt])
 }
 
 model ExecutionEvent {
@@ -131,6 +152,9 @@ model Automation {
   user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   agentId    String
   agent      Agent            @relation(fields: [agentId], references: [id])
+  projectId  String?
+  project    Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  threadMode ThreadMode       @default(NEW_THREAD_EACH_RUN)
   name       String
   prompt     String           @db.Text
   cron       String?
@@ -144,6 +168,49 @@ model Automation {
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
   executions Execution[]
+  threads    Thread[]
   @@index([status, nextRunAt])
   @@index([userId, createdAt])
+}
+
+model Project {
+  id                   String        @id @default(cuid())
+  userId               String
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                 String
+  repoUrl              String
+  repoOwner            String
+  repoName             String
+  defaultBranch        String        @default("main")
+  localPath            String
+  status               ProjectStatus @default(CLONING)
+  error                String?       @db.Text
+  githubTokenEncrypted String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  threads              Thread[]
+  agents               Agent[]
+  automations          Automation[]
+  @@unique([userId, repoOwner, repoName])
+  @@index([userId, createdAt])
+}
+
+model Thread {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId    String?
+  project      Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  agentId      String
+  agent        Agent       @relation(fields: [agentId], references: [id])
+  title        String
+  automationId String?
+  automation   Automation? @relation(fields: [automationId], references: [id], onDelete: SetNull)
+  archivedAt   DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  executions   Execution[]
+  @@index([userId, updatedAt])
+  @@index([projectId])
+  @@index([automationId])
 }
