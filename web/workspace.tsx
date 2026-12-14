@@ -39,7 +39,12 @@ type Agent = {
   maxIterations: number;
   timeoutSeconds: number;
   tokenBudget: number;
+  description?: string;
+  templateKey?: string;
+  defaultProjectId?: string;
+  maxOutputTokens: number;
 };
+type AgentTemplate = { key: string; name: string; description: string; systemPrompt: string; suggestedTools: string[]; limits: { maxIterations: number; timeoutSeconds: number; tokenBudget: number; maxOutputTokens: number } };
 type Run = {
   id: string;
   input: string;
@@ -274,6 +279,9 @@ export function Workspace() {
     [recurring, repeat] = useState(false);
   const [history, view] = useState<Run[]>([]);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [templates, setTemplates] = useState<AgentTemplate[]>([]), [templateKey, setTemplateKey] = useState('');
+  const template = templates.find(t => t.key === templateKey);
+  const [toolDetails, setToolDetails] = useState<{ name: string; description: string; risk: string }[]>([]);
   const [preview, setPreview] = useState<{ nextRuns: string[]; description: string }>();
   const schedule = schedules.find(s => s.id === id);
   const agent = agents.find((a) => a.id === id);
@@ -289,14 +297,16 @@ export function Workspace() {
         api<Provider[]>("/credentials"),
         !section || section === "runs" ? api<Run[]>("/executions") : [],
         section === "automations" ? api<Schedule[]>("/automations") : [],
-        api<{ tools: string[] }>("/tools"),
+        api<{ tools: string[]; definitions: { name: string; description: string; risk: string }[] }>("/tools"),
       ]);
       setAgents(a);
       setKeys(k);
       setRuns(r);
       setSchedules(s);
       setTools(t.tools);
-      if (section === 'automations' || section === 'agents') setProjects(await api('/projects'));
+      setToolDetails(t.definitions);
+      setProjects(await api('/projects'));
+      setTemplates((await api<{ templates: AgentTemplate[] }>('/agent-templates')).templates);
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -323,7 +333,7 @@ export function Workspace() {
       })
       .catch(() => {
         if (!c.signal.aborted)
-          note("Catalog unavailable. Check your key or enter a model ID.");
+          note("Catalog unavailable. Check your provider connection before saving.");
       });
     return () => c.abort();
   }, [modal, key]);
@@ -333,6 +343,7 @@ export function Workspace() {
     choose("openai");
     repeat(Boolean(schedules.find(s => s.id === value)?.cron));
     setPreview(undefined);
+    setTemplateKey('');
     connect(
       agents.find((a) => a.id === value)?.credentialId || keys[0]?.id || "",
     );
@@ -369,10 +380,13 @@ export function Workspace() {
       if (modal === "Agent")
         await api("/agents" + (id ? "/" + id : ""), id ? "PATCH" : "POST", {
           ...v,
+          defaultProjectId: v.defaultProjectId || null,
+          templateKey: templateKey || agent?.templateKey || null,
           enabledTools: form.getAll("enabledTools"),
           maxIterations: Number(v.maxIterations),
           timeoutSeconds: Number(v.timeoutSeconds),
           tokenBudget: Number(v.tokenBudget),
+          maxOutputTokens: Number(v.maxOutputTokens),
         });
       if (modal === "Run agent") {
         const r = await api<Run>("/executions", "POST", v);
@@ -524,7 +538,9 @@ export function Workspace() {
                         </div>
                         <b>{a.name}</b>
                         <span>{a.model}</span>
+                        {a.description && <p>{a.description}</p>}
                         <div className="when">
+                          <button disabled={busy} onClick={() => void action(async () => { await api(`/agents/${a.id}/duplicate`, 'POST'); await refresh(); })}>Duplicate</button>
                           <button onClick={() => open("Run agent", a.id)}>
                             <Play />
                             Run
@@ -741,16 +757,20 @@ export function Workspace() {
               )}
               {modal === "Agent" && (
                 <>
+                  {!agent && <label>Start from a template<select value={templateKey} onChange={event => setTemplateKey(event.target.value)}><option value="">Custom agent</option>{templates.map(t => <option key={t.key} value={t.key}>{t.name}</option>)}</select></label>}
                   <label>
                     Agent name
                     <input
                       required
                       name="name"
-                      defaultValue={agent?.name}
+                      key={'name-' + templateKey}
+                      defaultValue={agent?.name || template?.name}
                       maxLength={100}
                       placeholder="Research Scout"
                     />
                   </label>
+                  <label>Description<textarea key={'description-' + templateKey} name="description" maxLength={2000} defaultValue={agent?.description || template?.description} /></label>
+                  <label>Default project<select name="defaultProjectId" defaultValue={agent?.defaultProjectId || ''}><option value="">No project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
                   <label>
                     Provider
                     <select
@@ -789,8 +809,9 @@ export function Workspace() {
                     Instructions
                     <textarea
                       name="systemPrompt"
+                      key={'prompt-' + templateKey}
                       required
-                      defaultValue={agent?.systemPrompt}
+                      defaultValue={agent?.systemPrompt || template?.systemPrompt}
                       maxLength={100000}
                       placeholder="What should this agent do?"
                     />
@@ -798,14 +819,15 @@ export function Workspace() {
                   <fieldset>
                     <legend>Allowed tools</legend>
                     {tools.map((t) => (
-                      <label className="check" key={t}>
+                      <label className="check" key={templateKey + t} title={toolDetails.find(detail => detail.name === t)?.description}>
                         <input
                           type="checkbox"
                           name="enabledTools"
                           value={t}
-                          defaultChecked={agent?.enabledTools.includes(t)}
+                          defaultChecked={(agent?.enabledTools || template?.suggestedTools || []).includes(t)}
                         />
                         {t.replaceAll("_", " ")}
+                        {toolDetails.find(detail => detail.name === t)?.risk === 'high' && ' — High risk'}
                       </label>
                     ))}
                   </fieldset>
@@ -816,9 +838,10 @@ export function Workspace() {
                         ["maxIterations", "Iterations", 20, 100],
                         ["timeoutSeconds", "Timeout in seconds", 600, 3600],
                         ["tokenBudget", "Token budget", 100000, 10000000],
+                        ["maxOutputTokens", "Maximum output tokens", 4096, 32768],
                       ] as const
                     ).map(([name, label, value, max]) => (
-                      <label key={name}>
+                      <label key={templateKey + name}>
                         {label}
                         <input
                           type="number"
@@ -826,7 +849,7 @@ export function Workspace() {
                           required
                           min="1"
                           max={max}
-                          defaultValue={agent?.[name] ?? value}
+                          defaultValue={agent?.[name] ?? template?.limits[name] ?? value}
                         />
                       </label>
                     ))}

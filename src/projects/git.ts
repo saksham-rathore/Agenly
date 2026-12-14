@@ -15,9 +15,11 @@ export function parseRepository(raw: string, allowedHosts = config.GITHUB_ALLOWE
 export async function directorySize(path: string, limit: number): Promise<number> {
   let total = 0;
   async function visit(dir: string): Promise<void> {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
+    for (const entry of entries) {
       const child = join(dir, entry.name);
-      const stat = await lstat(child);
+      const stat = await lstat(child).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+      if (!stat) continue; // Git renames temporary packs while the size monitor scans.
       if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) await visit(child);
       else total += stat.size;

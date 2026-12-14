@@ -11,7 +11,9 @@ import { config } from '../config.js';
 import { db, redis } from '../infra.js';
 import { encrypt, decrypt, issueToken, verifyToken } from '../security.js';
 import { providerFor } from '../providers/registry.js';
-import { toolNames } from '../tools/registry.js';
+import { toolNames, toolCatalog } from '../tools/registry.js';
+import { agentTemplates } from '../agents/templates.js';
+import { validateAgentModel, validateAgentProject, duplicateAgent } from '../agents/service.js';
 import { enqueueExecution, requestCancellation } from '../execution/service.js';
 import { nextCronRun, syncAutomation, validateNotificationUrl, dispatchAutomation } from '../automation/service.js';
 import { automationBody, automationFields, previewSchedule, validateTimezone } from '../automation/schedule.js';
@@ -28,6 +30,7 @@ const authBody = z.object({ email: z.string().email().max(255).transform(v => v.
 const credentialBody = z.object({ name: z.string().min(1).max(100), provider: z.enum(['openai', 'anthropic', 'gemini', 'openrouter', 'groq', 'deepseek', 'ollama', 'custom']),
   apiKey: z.string().min(1), baseUrl: z.string().url().optional() }).refine(v => !v.baseUrl || ['custom', 'ollama'].includes(v.provider), 'baseUrl is only supported for custom and Ollama providers');
 const agentBody = z.object({ name: z.string().min(1).max(100), systemPrompt: z.string().min(1).max(100_000), credentialId: z.string(), model: z.string().min(1),
+  description: z.string().max(2000).nullable().optional(), templateKey: z.string().max(100).nullable().optional(), defaultProjectId: z.string().min(1).nullable().optional(),
   enabledTools: z.array(z.string()).default([]), maxIterations: z.number().int().min(1).max(100).default(20), maxOutputTokens: z.number().int().min(1).max(32768).default(4096),
   tokenBudget: z.number().int().min(1).max(10_000_000).default(100000), timeoutSeconds: z.number().int().min(1).max(3600).default(600),
   inputPricePerMillion: z.number().nonnegative().optional(), outputPricePerMillion: z.number().nonnegative().optional() });
@@ -110,26 +113,37 @@ app.get('/credentials/:id/models', async request => {
   return { models: await providerFor(credential.provider, decrypt(credential.encryptedKey), credential.baseUrl).models() };
 });
 
-app.get('/tools', async () => ({ tools: toolNames }));
+app.get('/tools', async request => {
+  const query = z.object({ format: z.enum(['names', 'details']).default('names') }).parse(request.query);
+  return { tools: query.format === 'details' ? toolCatalog : toolNames, definitions: toolCatalog };
+});
+app.get('/agent-templates', async request => { z.object({}).parse(request.query); return { templates: agentTemplates }; });
+app.post('/agents/:id/duplicate', async (request, reply) => {
+  const body = z.object({ name: z.string().min(1).max(100).optional() }).parse(request.body ?? {});
+  return reply.code(201).send(await duplicateAgent(uid(request), params(request), body.name));
+});
 app.get('/agents', async request => db.agent.findMany({ where: { userId: uid(request) }, include: { credential: { select: { name: true, provider: true } } }, orderBy: { updatedAt: 'desc' } }));
 app.post('/agents', async (request, reply) => {
   const body = agentBody.parse(request.body);
   if (body.enabledTools.some(t => !toolNames.includes(t))) throw new Error('Unknown tool');
-  const credential = await db.credential.findFirst({ where: { id: body.credentialId, userId: uid(request) } });
-  if (!credential) throw new Error('Credential not found');
+  await validateAgentModel(uid(request), body.credentialId, body.model);
+  await validateAgentProject(uid(request), body.defaultProjectId);
   const agent = await db.agent.create({ data: { ...body, userId: uid(request) } });
   return reply.code(201).send(agent);
 });
 app.patch('/agents/:id', async request => {
   const body = agentBody.partial().parse(request.body);
   if (body.enabledTools?.some(t => !toolNames.includes(t))) throw new Error('Unknown tool');
-  if (body.credentialId && !await db.credential.findFirst({ where: { id: body.credentialId, userId: uid(request) } })) throw new Error('Credential not found');
+  const previous = await db.agent.findFirst({ where: { id: params(request), userId: uid(request) } });
+  if (!previous) throw new Error('Agent not found');
+  if (body.credentialId || body.model) await validateAgentModel(uid(request), body.credentialId ?? previous.credentialId, body.model ?? previous.model);
+  await validateAgentProject(uid(request), body.defaultProjectId);
   const result = await db.agent.updateMany({ where: { id: params(request), userId: uid(request) }, data: body });
   if (!result.count) throw new Error('Agent not found');
-  return db.agent.findUniqueOrThrow({ where: { id: params(request) } });
+  return db.agent.findFirstOrThrow({ where: { id: params(request), userId: uid(request) } });
 });
 app.delete('/agents/:id', async (request, reply) => {
-  const result = await db.agent.deleteMany({ where: { id: params(request), userId: uid(request), executions: { none: {} }, automations: { none: {} } } });
+  const result = await db.agent.deleteMany({ where: { id: params(request), userId: uid(request), executions: { none: {} }, automations: { none: {} }, threads: { none: {} } } });
   if (!result.count) throw new Error('Agent not found or in use');
   return reply.code(204).send();
 });

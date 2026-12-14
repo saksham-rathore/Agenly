@@ -24,7 +24,8 @@ const pathSchema = z.object({ path: z.string().min(1) });
 async function containerCommand(command: string, context: ToolContext): Promise<string> {
   const root = await workspace(context);
   const metadata = context.workspace ? ['--mount', `type=bind,src=${context.workspace.gitDir},dst=/git/worktree,readonly`, '--mount', `type=bind,src=${context.workspace.commonDir},dst=/git/common,readonly`,
-    '-e', 'GIT_DIR=/git/worktree', '-e', 'GIT_COMMON_DIR=/git/common', '-e', 'GIT_WORK_TREE=/workspace', '-e', 'GIT_OPTIONAL_LOCKS=0'] : [];
+    '-e', 'GIT_DIR=/git/worktree', '-e', 'GIT_COMMON_DIR=/git/common', '-e', 'GIT_WORK_TREE=/workspace', '-e', 'GIT_OPTIONAL_LOCKS=0',
+    '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=/workspace'] : [];
   const argv = ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '512m', '--cpus', '1',
     '--user', '1000:1000', '--mount', `type=bind,src=${root},dst=/workspace`, ...metadata, '-w', '/workspace', 'agenly-toolbox:latest', command];
   return new Promise<string>((fulfill, reject) => {
@@ -77,6 +78,8 @@ const tools: Record<string, Tool> = {
 };
 
 export const toolNames = Object.keys(tools);
+export const toolCatalog = Object.values(tools).map(tool => ({ name: tool.definition.name, description: tool.definition.description,
+  risk: tool.definition.name === 'shell' ? 'high' : tool.definition.name === 'write_file' ? 'medium' : 'low' }));
 export function definitions(enabled: string[]): ToolDefinition[] { return enabled.map(name => tools[name]?.definition).filter((v): v is ToolDefinition => !!v); }
 export function parallelSafe(calls: ToolCall[]): boolean { return calls.every(c => tools[c.name]?.safeParallel); }
 export async function executeTool(call: ToolCall, enabled: string[], context: ToolContext): Promise<string> {

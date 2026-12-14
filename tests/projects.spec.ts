@@ -36,3 +36,10 @@ it('enforces repository size without following symlinks', async () => {
   expect(await directorySize(base, 5)).toBe(5);
   await expect(directorySize(base, 4)).rejects.toThrow('size limit');
 });
+
+it('exposes shell risk while keeping tools denied unless explicitly enabled', async () => {
+  const { toolCatalog, toolNames, executeTool } = await import('../src/tools/registry.js');
+  expect(toolCatalog.find(tool => tool.name === 'shell')).toMatchObject({ name: 'shell', risk: 'high', description: expect.any(String) });
+  expect(toolNames).toContain('git_diff');
+  await expect(executeTool({ id: 'call', name: 'git_diff', arguments: {} }, [], { userId: 'u', agentId: 'a', executionId: 'e', signal: new AbortController().signal })).rejects.toThrow('Tool denied');
+});

@@ -55,6 +55,16 @@ The first message titles an unnamed thread. Earlier turns seed the model context
 
 Scheduled runs appear as tagged threads in the workspace. `NEW_THREAD_EACH_RUN` is the default; `SAME_THREAD` keeps the conversation across runs. Changing the task's project starts a different thread. Retries stay in the initial run's thread, with `retryLimit` counting additional attempts after the initial execution; zero disables retries. Completed and cancelled executions are never retried. Editing a one-time schedule removes its old pending job, and workers ignore stale dispatches.
 
+### Custom agents
+
+`GET /agent-templates` returns five starting points with prompts, suggested tools, and limits. Agents accept optional `description`, `templateKey`, and `defaultProjectId`. `POST /agents/:id/duplicate` copies configuration and accepts an optional `name`; executions and history are not copied. Creating an agent, changing its model/credential, or duplicating it validates the model against that credential's provider catalog. The provider must be reachable for those operations.
+
+`GET /tools` preserves the existing `tools: string[]` response and adds `definitions: [{ name, description, risk }]`. `GET /tools?format=details` also returns the descriptors in `tools`. Shell is `high` risk; file writes are `medium`; reads and Git inspection are `low`. Templates suggest tools but grant no implicit access: only an agent's explicit enabledTools allowlist authorizes execution.
+
+### Upgrading
+
+Run `pnpm prisma:generate`, `pnpm prisma:deploy`, and `pnpm build` before restarting the API and worker. The projects/threads migration is additive; the original init migration is unchanged. Rebuild `Dockerfile.app` (Git is now required) and `Dockerfile.tools` if used. For the hosted-service Docker setup, run `docker compose -f compose.cloud.yaml up -d --build` after applying migrations. API and worker need the same workspace volume. Existing direct `/executions` calls and SSE event types remain supported.
+
 All routes except `/health`, `/ready`, `/auth/register`, and `/auth/login` require `Authorization: Bearer <JWT>`. Create a credential before an agent. An agent has its own prompt, model, tool allowlist, limits, and workspace. POST `/executions` with `{ "agentId": "...", "input": "..." }`; GET `/executions/:id/events` streams persisted and live SSE events with `Last-Event-ID` support. POST `/executions/:id/cancel` requests cancellation. Automations use IANA time zones and a five-field cron expression or `runAt` ISO timestamp.
 
 ## Operational limits

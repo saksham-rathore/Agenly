@@ -1,4 +1,4 @@
-import { lstat } from 'node:fs/promises';
+import { lstat, chown, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { db } from '../infra.js';
 import { config } from '../config.js';
@@ -6,6 +6,17 @@ import { safeDirectory, containedPath } from '../tools/paths.js';
 import { runGit } from '../projects/git.js';
 
 export type ThreadWorkspace = { root: string; gitDir: string; commonDir: string; baseRef: string; projectId: string; threadId: string };
+async function toolboxOwnership(root: string): Promise<void> {
+  if (process.getuid?.() !== 0) return;
+  // The toolbox runs as UID 1000; the API/worker image may run as root.
+  for (const item of await readdir(root, { withFileTypes: true })) {
+    const path = join(root, item.name);
+    if (item.isSymbolicLink()) continue;
+    if (item.isDirectory()) await toolboxOwnership(path);
+    else await chown(path, 1000, 1000);
+  }
+  await chown(root, 1000, 1000);
+}
 export async function threadWorkspace(userId: string, threadId: string): Promise<ThreadWorkspace | undefined> {
   const thread = await db.thread.findFirst({ where: { id: threadId, userId } });
   if (!thread) throw new Error('Thread not found');
@@ -23,7 +34,10 @@ export async function threadWorkspace(userId: string, threadId: string): Promise
     if (!/^[a-zA-Z0-9_-]+$/.test(threadId)) throw new Error('Invalid thread path');
     const root = join(parent, threadId), baseRef = `refs/remotes/origin/${project.defaultBranch}`;
     const exists = await lstat(root).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-    if (!exists) await runGit(['worktree', 'add', '-b', `agenly/${threadId}`, '--', root, baseRef], repo, { sizeRoot: projectRoot });
+    if (!exists) {
+      await runGit(['worktree', 'add', '-b', `agenly/${threadId}`, '--', root, baseRef], repo, { sizeRoot: projectRoot });
+      await toolboxOwnership(root);
+    }
     await safeDirectory(parent, [threadId], false);
     const gitDir = await safeDirectory(commonDir, ['worktrees', threadId], false);
     const branch = await runGit([`--git-dir=${gitDir}`, `--work-tree=${root}`, 'symbolic-ref', 'HEAD'], repo);
