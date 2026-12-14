@@ -28,7 +28,7 @@ export async function directorySize(path: string, limit: number): Promise<number
   return total;
 }
 
-export async function runGit(args: string[], cwd: string, options: { token?: string; sizeRoot?: string; signal?: AbortSignal } = {}): Promise<string> {
+export async function runGit(args: string[], cwd: string, options: { token?: string; sizeRoot?: string; signal?: AbortSignal; allowedExitCodes?: number[] } = {}): Promise<string> {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_LFS_SKIP_SMUDGE: '1', GIT_OPTIONAL_LOCKS: '0' };
   // Environment config is temporary, never written into .git/config or passed in argv.
   for (const key of Object.keys(env)) if (/^GIT_(CONFIG_(COUNT|KEY_|VALUE_)|DIR$|WORK_TREE$|INDEX_FILE$|OBJECT_DIRECTORY$|ALTERNATE_OBJECT_DIRECTORIES$)/.test(key)) delete (env as Record<string, string | undefined>)[key];
@@ -56,7 +56,7 @@ export async function runGit(args: string[], cwd: string, options: { token?: str
     child.on('error', () => { cleanup(); reject(new Error('Git operation could not start')); });
     child.on('close', async code => {
       cleanup();
-      if (failure || code !== 0) return reject(failure ?? new Error('Git operation failed. Check repository access and try again.'));
+      if (failure || code === null || !(options.allowedExitCodes ?? [0]).includes(code)) return reject(failure ?? new Error('Git operation failed. Check repository access and try again.'));
       try { if (options.sizeRoot) await directorySize(options.sizeRoot, limit); fulfill(output.trimEnd()); }
       catch { reject(new Error('Repository exceeds configured size limit')); }
     });

@@ -27,6 +27,7 @@ import {
   Sun,
 } from "lucide-react";
 import { Brand, session, api, logout } from "./shared";
+import { ProjectThreads } from "./project-threads";
 type Provider = { id: string; name: string; provider: string };
 type Agent = {
   id: string;
@@ -74,12 +75,15 @@ type Usage = {
 const pages = [
   ["", "Overview", LayoutGrid],
   ["agents", "Agents", Bot],
+  ["projects", "Projects", CodeXml],
+  ["threads", "Threads", History],
   ["automations", "Automations", CalendarClock],
   ["runs", "Run history", History],
   ["providers", "Providers", Layers3],
   ["usage", "Usage", ChartNoAxesColumn],
 ] as const;
 const section = location.pathname.split("/")[2] || "";
+const projectArea = ['projects', 'threads', 'p'].includes(section);
 const date = (iso: string) => new Date(iso).toLocaleString();
 const providers = [
   "openai",
@@ -418,7 +422,7 @@ export function Workspace() {
         : section === "runs" && agents.length
           ? "Run agent"
           : "Agent";
-  const title = pages.find(([path]) => path === section)?.[1] || "Overview";
+  const title = section === 'p' ? 'Project' : pages.find(([path]) => path === section)?.[1] || "Overview";
   return (
     <main className="workspace">
       <aside className={menu ? "open" : ""}>
@@ -466,7 +470,7 @@ export function Workspace() {
         <section className="content">
           <div className="between">
             <h1>{section ? title : "My agents"}</h1>
-            {section !== "usage" && !loading && (
+            {section !== "usage" && !projectArea && !loading && (
               <button className="btn orange" onClick={() => open(newItem)}>
                 <Plus />
                 {newItem === "Provider"
@@ -488,6 +492,7 @@ export function Workspace() {
             <p>Loading workspace…</p>
           ) : (
             <>
+              {projectArea && <ProjectThreads agents={agents} />}
               {(!section || section === "agents") && (
                 <div className="cards">
                   {agents.map((a, i) => {

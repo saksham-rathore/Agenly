@@ -40,7 +40,7 @@ await reconcileAutomations();
 // this scan also covers a queue acknowledgement lost while PostgreSQL remained RUNNING.
 async function recover(): Promise<void> {
   const queued = await db.execution.findMany({ where: { status: 'QUEUED', createdAt: { lt: new Date(Date.now() - 30_000) } }, select: { id: true }, take: 100 });
-  for (const row of queued) await executionQueue.add('run', { executionId: row.id }, { jobId: row.id, removeOnComplete: 1000 });
+  for (const row of queued) await executionQueue.add('run', { executionId: row.id }, { jobId: `queued-${row.id}-${randomUUID()}`, removeOnComplete: 1000 });
   const expired = await db.execution.findMany({ where: { status: 'RUNNING', leaseExpiresAt: { lt: new Date() } }, select: { id: true }, take: 100 });
   for (const row of expired) await executionQueue.add('run', { executionId: row.id }, { jobId: `recover-${row.id}-${randomUUID()}`, removeOnComplete: 1000 });
 }

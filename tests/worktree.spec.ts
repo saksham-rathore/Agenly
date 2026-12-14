@@ -1,0 +1,35 @@
+import { afterAll, expect, it, vi } from 'vitest';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const state = vi.hoisted(() => ({ root: '', project: { id: 'project', status: 'READY', defaultBranch: 'main' } }));
+vi.mock('../src/config.js', () => ({ config: { get WORKSPACE_ROOT() { return state.root; }, GITHUB_GIT_TIMEOUT_SECONDS: 10, GITHUB_MAX_REPO_MB: 10 } }));
+vi.mock('../src/infra.js', () => {
+  const tx = { $queryRaw: vi.fn(), project: { findFirst: vi.fn(async () => state.project) } };
+  return { db: { thread: { findFirst: vi.fn(async () => ({ projectId: 'project' })) }, $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) } };
+});
+afterAll(async () => { if (state.root) await rm(state.root, { recursive: true, force: true }); });
+it('creates a persistent branch per thread and includes tracked and untracked changes', async () => {
+  state.root = await mkdtemp(join(tmpdir(), 'agenly-worktree-'));
+  const repo = join(state.root, 'user', 'projects', 'project', 'repo');
+  await mkdir(repo, { recursive: true });
+  const git = (args: string[]) => promisify(execFile)('git', args, { cwd: repo, windowsHide: true });
+  await git(['init', '-b', 'main']);
+  await writeFile(join(repo, 'hello.txt'), 'original\n');
+  await git(['add', '.']);
+  await git(['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'initial']);
+  await git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  const { threadWorkspace, workspaceChanges } = await import('../src/threads/workspace.js');
+  const workspace = (await threadWorkspace('user', 'thread'))!;
+  await writeFile(join(workspace.root, 'hello.txt'), 'changed\n');
+  await writeFile(join(workspace.root, 'new.txt'), 'new content\n');
+  expect((await threadWorkspace('user', 'thread'))!.root).toBe(workspace.root);
+  const changes = await workspaceChanges(workspace);
+  expect(changes.files).toEqual(expect.arrayContaining(['hello.txt', 'new.txt']));
+  expect(changes.diff).toContain('+changed');
+  expect(changes.diff).toContain('+new content');
+  const other = (await threadWorkspace('user', 'other-thread'))!;
+  expect((await workspaceChanges(other)).files).toEqual([]);
+});

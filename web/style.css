@@ -390,6 +390,27 @@ footer > a:hover::after {
   margin-left: auto;
   font-size: 17px;
 }
+.projectThreads { margin-top: 32px; }
+.projectThreads form { display: grid; gap: 16px; }
+.projectThreads label { display: grid; gap: 8px; font-size: 13px; }
+.projectThreads input, .projectThreads textarea, .projectThreads select { width: 100%; min-width: 0; padding: 12px; background: transparent; border: 1px solid currentColor; border-radius: 4px; }
+.projectThreads .row { display: flex; gap: 16px; flex-wrap: wrap; }
+.projectThreads .row input { flex: 1; }
+.projectConnect { margin-bottom: 28px; }
+.projectConnect form { margin-top: 20px; max-width: 600px; }
+.threadLayout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 32px; }
+.threadSidebar { display: flex; flex-direction: column; gap: 12px; border-right: 1px solid #7775; padding-right: 20px; }
+.threadSidebar a { padding: 10px; overflow-wrap: anywhere; border-radius: 4px; }
+.threadSidebar a[aria-current] { background: #8882; }
+.threadSidebar small { display: block; margin-top: 6px; }
+.threadConversation { min-width: 0; }
+.projectInfo { padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid #7775; }
+.projectInfo .row { margin-top: 16px; }
+.threadMessages article { padding: 24px 0; border-bottom: 1px solid #7775; }
+.threadMessages p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 24px; }
+.threadConversation > form { margin: 24px 0; }
+.threadChanges pre, .threadMessages pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 500px; overflow: auto; padding: 16px; background: #8881; }
+@media (max-width: 800px) { .threadLayout { grid-template-columns: 1fr; } .threadSidebar { border-right: 0; border-bottom: 1px solid #7775; padding-bottom: 24px; } }
 .workflowGrid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));

@@ -70,10 +70,14 @@ export async function syncProject(userId: string, id: string) {
   return publicProject(await getProject(userId, id));
 }
 export async function deleteProject(userId: string, id: string) {
-  const project = await getProject(userId, id);
-  if (project.status === 'CLONING') throw new Error('Project operation already exists');
-  if (await db.execution.count({ where: { userId, thread: { projectId: id, userId }, status: { in: ['QUEUED', 'RUNNING'] } } })) throw new Error('Project has active executions');
-  const root = await projectDirectory(userId, id, false);
-  await rm(root, { recursive: true, force: true });
-  await db.project.deleteMany({ where: { id, userId } });
+  await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE`;
+    const project = await tx.project.findFirst({ where: { id, userId } });
+    if (!project) throw new Error('Project not found');
+    if (project.status === 'CLONING') throw new Error('Project operation already exists');
+    if (await tx.execution.count({ where: { userId, thread: { projectId: id, userId }, status: { in: ['QUEUED', 'RUNNING'] } } })) throw new Error('Project has active executions');
+    const root = await projectDirectory(userId, id, false);
+    await rm(root, { recursive: true, force: true });
+    await tx.project.deleteMany({ where: { id, userId } });
+  }, { timeout: 30_000 });
 }

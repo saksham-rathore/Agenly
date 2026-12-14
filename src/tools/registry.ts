@@ -4,15 +4,18 @@ import { z } from 'zod';
 import type { ToolDefinition, ToolCall } from '../providers/types.js';
 import { config } from '../config.js';
 import { safeDirectory, containedPath } from './paths.js';
+import type { ThreadWorkspace } from '../threads/workspace.js';
 
-type ToolContext = { userId: string; agentId: string; executionId: string; signal: AbortSignal };
+type ToolContext = { userId: string; agentId: string; executionId: string; signal: AbortSignal; workspace?: ThreadWorkspace };
 type Tool = { definition: ToolDefinition; safeParallel: boolean; execute: (args: Record<string, unknown>, context: ToolContext) => Promise<string> };
 
 async function workspace(context: ToolContext): Promise<string> {
+  if (context.workspace) return safeDirectory(config.WORKSPACE_ROOT, [context.userId, 'projects', context.workspace.projectId, 'threads', context.workspace.threadId], false);
   return safeDirectory(config.WORKSPACE_ROOT, [context.userId, context.agentId, context.executionId]);
 }
 
 async function scopedPath(context: ToolContext, name: string): Promise<string> {
+  if (context.workspace && name.split(/[\\/]/).some(part => part.toLowerCase() === '.git')) throw new Error('Git metadata access denied');
   const root = await workspace(context);
   return containedPath(root, name);
 }
@@ -20,8 +23,10 @@ async function scopedPath(context: ToolContext, name: string): Promise<string> {
 const pathSchema = z.object({ path: z.string().min(1) });
 async function containerCommand(command: string, context: ToolContext): Promise<string> {
   const root = await workspace(context);
+  const metadata = context.workspace ? ['--mount', `type=bind,src=${context.workspace.gitDir},dst=/git/worktree,readonly`, '--mount', `type=bind,src=${context.workspace.commonDir},dst=/git/common,readonly`,
+    '-e', 'GIT_DIR=/git/worktree', '-e', 'GIT_COMMON_DIR=/git/common', '-e', 'GIT_WORK_TREE=/workspace', '-e', 'GIT_OPTIONAL_LOCKS=0'] : [];
   const argv = ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '512m', '--cpus', '1',
-    '--user', '1000:1000', '--mount', `type=bind,src=${root},dst=/workspace`, '-w', '/workspace', 'agenly-toolbox:latest', command];
+    '--user', '1000:1000', '--mount', `type=bind,src=${root},dst=/workspace`, ...metadata, '-w', '/workspace', 'agenly-toolbox:latest', command];
   return new Promise<string>((fulfill, reject) => {
     const child = spawn('docker', argv, { windowsHide: true, signal: context.signal });
     let output = '';
@@ -63,6 +68,11 @@ const tools: Record<string, Tool> = {
     safeParallel: true,
     definition: { name: 'git_status', description: 'Show Git status in the agent workspace', parameters: { type: 'object', properties: {} } },
     async execute(_args, context) { return containerCommand('git -c core.fsmonitor=false status --short', context); },
+  },
+  git_diff: {
+    safeParallel: true,
+    definition: { name: 'git_diff', description: 'Read the unified Git diff for workspace edits without running external diff drivers', parameters: { type: 'object', properties: {} } },
+    async execute(_args, context) { return containerCommand('git -c core.fsmonitor=false diff --no-ext-diff --no-textconv HEAD --', context); },
   },
 };
 

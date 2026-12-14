@@ -14,6 +14,7 @@ import { toolNames } from '../tools/registry.js';
 import { enqueueExecution, requestCancellation } from '../execution/service.js';
 import { nextCronRun, syncAutomation, validateNotificationUrl } from '../automation/service.js';
 import { projectRoutes } from './projects.js';
+import { threadRoutes } from './threads.js';
 
 const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.body.apiKey', 'req.body.githubToken', '*.githubToken', '*.githubTokenEncrypted', 'res.headers.authorization'] }, bodyLimit: 1_000_000 });
 declare module 'fastify' { interface FastifyRequest { userId: string } }
@@ -43,7 +44,7 @@ app.setErrorHandler((error, _request, reply) => {
 });
 
 const webRoot = join(process.cwd(), 'dist', 'web');
-const pages = ['/', '/signin', '/signup', '/workspace', '/workspace/:section'];
+const pages = ['/', '/signin', '/signup', '/workspace', '/workspace/:section', '/workspace/p/:projectId', '/workspace/p/:projectId/t/:threadId'];
 const types: Record<string,string> = { '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.woff':'font/woff', '.svg': 'image/svg+xml' };
 const staticRoute = { config: { rateLimit: false as const } };
 for (const path of pages) app.get(path, staticRoute, async (_, reply) =>
@@ -66,6 +67,7 @@ app.addHook('onRequest', async (request, reply) => {
 const uid = (request: FastifyRequest) => request.userId;
 const params = (request: { params: unknown }) => z.object({ id: z.string() }).parse(request.params).id;
 projectRoutes(app);
+threadRoutes(app);
 
 app.get('/health', async () => ({ ok: true }));
 app.get('/ready', async (_request, reply) => {

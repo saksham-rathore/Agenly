@@ -6,6 +6,7 @@ import { providerFor } from '../providers/registry.js';
 import type { Message, ToolCall } from '../providers/types.js';
 import { definitions, executeTool, parallelSafe } from '../tools/registry.js';
 import { emit } from './service.js';
+import { seedThreadContext } from '../threads/context.js';
 
 const LEASE_MS = 30_000;
 class Cancelled extends Error {}
@@ -13,8 +14,15 @@ class Cancelled extends Error {}
 export class AgentOrchestrator {
   async run(executionId: string): Promise<void> {
     const owner = randomUUID();
-    const claimed = await db.execution.updateMany({ where: { id: executionId, status: { in: ['QUEUED', 'RUNNING'] }, OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }] },
-      data: { status: 'RUNNING', leaseOwner: owner, leaseExpiresAt: new Date(Date.now() + LEASE_MS) } });
+    const pending = await db.execution.findUniqueOrThrow({ where: { id: executionId } });
+    const claim = { where: { id: executionId, userId: pending.userId, status: { in: ['QUEUED', 'RUNNING'] as Array<'QUEUED' | 'RUNNING'> }, OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }] },
+      data: { status: 'RUNNING' as const, leaseOwner: owner, leaseExpiresAt: new Date(Date.now() + LEASE_MS) } };
+    const claimed = pending.threadId ? await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Thread" WHERE "id" = ${pending.threadId} AND "userId" = ${pending.userId} FOR UPDATE`;
+      const earlier = await tx.execution.count({ where: { userId: pending.userId, threadId: pending.threadId, id: { not: executionId }, status: { in: ['QUEUED', 'RUNNING'] },
+        OR: [{ status: 'RUNNING' }, { createdAt: { lt: pending.createdAt } }, { createdAt: pending.createdAt, id: { lt: executionId } }] } });
+      return earlier ? { count: 0 } : tx.execution.updateMany(claim);
+    }) : await db.execution.updateMany(claim);
     if (!claimed.count) return;
     let messages: Message[] = [];
     const controller = new AbortController();
@@ -23,7 +31,14 @@ export class AgentOrchestrator {
       const execution = await db.execution.findUniqueOrThrow({ where: { id: executionId }, include: { agent: { include: { credential: true } } } });
       const agent = execution.agent;
       messages = execution.messages as Message[];
-      if (!messages.length) messages = [{ role: 'system', content: agent.systemPrompt }, { role: 'user', content: execution.input }];
+      if (!messages.length) {
+        if (execution.threadId) {
+          const previous = await db.execution.findMany({ where: { userId: execution.userId, threadId: execution.threadId,
+            OR: [{ createdAt: { lt: execution.createdAt } }, { createdAt: execution.createdAt, id: { lt: execution.id } }], status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100, select: { id: true, input: true, output: true, messages: true } });
+          messages = seedThreadContext(agent.systemPrompt, execution.input, previous.reverse());
+        } else messages = [{ role: 'system', content: agent.systemPrompt }, { role: 'user', content: execution.input }];
+      }
       let iteration = execution.iteration;
       const startedAt = execution.startedAt ?? new Date();
       if (!execution.startedAt) await db.execution.updateMany({ where: { id: executionId, leaseOwner: owner }, data: { startedAt } });
@@ -37,6 +52,7 @@ export class AgentOrchestrator {
         if (!renewed.count) controller.abort();
       } catch { controller.abort(); }
       }, 5000);
+      const workspace = execution.threadId ? await (await import('../threads/workspace.js')).threadWorkspace(execution.userId, execution.threadId) : undefined;
       await emit(executionId, 'started', { resumed: iteration > 0 });
       while (iteration < agent.maxIterations) {
         if (controller.signal.aborted || Date.now() > deadline) throw new Cancelled('Execution cancelled or timed out');
@@ -82,7 +98,7 @@ export class AgentOrchestrator {
         const runTool = async (call: ToolCall): Promise<Message> => {
           await emit(executionId, 'tool_started', { id: call.id, name: call.name, arguments: call.arguments });
           try {
-            const output = await executeTool(call, agent.enabledTools, { userId: execution.userId, agentId: agent.id, executionId, signal: controller.signal });
+            const output = await executeTool(call, agent.enabledTools, { userId: execution.userId, agentId: agent.id, executionId, signal: controller.signal, workspace });
             await emit(executionId, 'tool_completed', { id: call.id, output: output.slice(0, 2000) });
             return { role: 'tool', toolCallId: call.id, content: output.slice(0, 200_000) };
           } catch (error) {
