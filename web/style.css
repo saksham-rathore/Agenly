@@ -8,6 +8,16 @@
 
 /* Theme controls: adjust this block to change the entire app. */
 :root {
+  --ws-main-bg: #000000;
+  --ws-sidebar-bg: #030303;
+  --ws-composer-bg: #0e0e0e;
+  --ws-panel-bg: #0f0f0f;
+  --ws-border: #151515;
+  --ws-border-strong: #161616;
+  --ws-text: #f2f2f2;
+  --ws-muted: #8a8a8a;
+  --ws-diff-green: #3fb68b;
+  --ws-diff-red: #e5484d;
   --bg: #08090a;
   --text: #eeefed;
   --muted: #929695;
@@ -976,8 +986,7 @@ input:focus,
 textarea:focus,
 select:focus {
   border-color: var(--text);
-  outline: 1px solid var(--text);
-  outline-offset: 0;
+  outline: none;
 }
 textarea {
   resize: vertical;

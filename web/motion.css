@@ -153,7 +153,6 @@
 .auth::before { animation: authEarth 26s ease-in-out infinite alternate; }
 .auth label { transition: transform 350ms var(--motion-ease); }
 .auth label:focus-within { transform: translate3d(0, -3px, 0); }
-.auth input:focus { box-shadow: 0 0 0 3px rgb(238 239 237 / 7%); }
 .password button { display: grid; place-items: center; }
 .password .eyeIcon { grid-area: 1 / 1; transition: opacity 250ms ease, transform 250ms ease; opacity: 1; transform: scale(1); }
 .password .eyeIcon.hidden { opacity: 0; transform: scale(.8); }
