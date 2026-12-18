@@ -166,3 +166,9 @@ export function initAuthMotion() {
   form.classList.add("auth-animated");
   return () => form.classList.remove("auth-animated");
 }
+
+export function initWorkspaceMotion() {
+  setTokens();
+  document.documentElement.classList.add('workspace-motion');
+  return () => document.documentElement.classList.remove('workspace-motion');
+}

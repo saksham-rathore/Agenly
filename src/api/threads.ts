@@ -17,12 +17,12 @@ export function threadRoutes(app: FastifyInstance) {
   });
   app.get('/threads', async request => {
     const query = z.object({ projectId: z.string().min(1).optional(), archived: z.enum(['true', 'false']).optional() }).parse(request.query);
-    return db.thread.findMany({ where: { userId: request.userId, projectId: query.projectId, ...(query.archived === 'true' ? { archivedAt: { not: null } } : { archivedAt: null }) }, orderBy: { updatedAt: 'desc' }, take: 100 });
+    return db.thread.findMany({ where: { userId: request.userId, projectId: query.projectId, ...(query.archived === 'true' ? { archivedAt: { not: null } } : { archivedAt: null }) }, include: { executions: { where: { userId: request.userId }, orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true } } }, orderBy: { updatedAt: 'desc' }, take: 100 });
   });
   app.get('/threads/:id', async request => {
     const thread = await db.thread.findFirst({ where: { id: idParams.parse(request.params).id, userId: request.userId } });
     if (!thread) throw new Error('Thread not found');
-    const executions = await db.execution.findMany({ where: { threadId: thread.id, userId: request.userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const executions = await db.execution.findMany({ where: { threadId: thread.id, userId: request.userId }, include: { usage: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     return { ...thread, executions, messages: executions.flatMap(execution => executionMessages(execution).map(message => ({ ...message, executionId: execution.id }))) };
   });
   app.patch('/threads/:id', async request => {

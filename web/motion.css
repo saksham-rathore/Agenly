@@ -1,4 +1,25 @@
 /* Motion only. Timings and easing are set from MOTION in motion.ts. */
+.workspace-motion .ws-project-group { animation: workspaceRise 400ms var(--motion-ease) both; }
+.workspace-motion .ws-route { animation: workspaceFade 220ms ease both; }
+.workspace-motion .ws-message { animation: workspaceRise 260ms var(--motion-ease) both; }
+.workspace-motion .ws-inspector, .workspace-motion .ws-sheet { animation: workspacePanel 240ms var(--motion-ease) both; }
+.workspace-motion .ws-status-running, .workspace-motion .ws-status-cloning { animation: workspacePulse 1800ms ease-in-out infinite; }
+.workspace-motion .ws-assistant-text.is-streaming::after { content:'▍'; display:inline-block; margin-left:3px; animation: workspaceCaret 1000ms steps(2) infinite; }
+.workspace-motion .ws-skeletons > span::after { animation: workspaceShimmer 1500ms ease-in-out infinite; }
+.ws-app .btn:hover > svg:last-child, .ws-dialog .btn:hover > svg:last-child { transform:translateX(3px); transition:transform 180ms ease; }
+::view-transition-old(workspace-content) { animation: workspaceFade 140ms ease reverse both; }
+::view-transition-new(workspace-content) { animation: workspaceFade 180ms ease both; }
+@keyframes workspaceRise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+@keyframes workspaceFade { from { opacity:0; } to { opacity:1; } }
+@keyframes workspacePanel { from { opacity:0; transform:translateX(16px); } to { opacity:1; transform:none; } }
+@keyframes workspacePulse { 50% { opacity:.35; transform:scale(.85); } }
+@keyframes workspaceCaret { 50% { opacity:0; } }
+@keyframes workspaceShimmer { from { transform:translateX(-100%); } to { transform:translateX(100%); } }
+@media (max-width:899px) { .workspace-motion .ws-sheet { animation-name:workspaceRise; } }
+@media (prefers-reduced-motion:reduce) {
+  .workspace-motion .ws-app *, .workspace-motion .ws-dialog *, .workspace-motion .ws-dialog, .workspace-motion .ws-app *::after, .workspace-motion .ws-dialog *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
+  .ws-app .btn:hover > svg:last-child, .ws-dialog .btn:hover > svg:last-child { transform:none; }
+}
 .scrollProgress {
   position: fixed;
   z-index: 100;
